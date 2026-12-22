@@ -59,3 +59,18 @@ A second run landed on another processor, an EPYC 9V45. The order is the same, a
 Decoding takes most of the one thread's time, so a second thread for the rest could save a quarter at best, and would cost a copy between caches. It
 isn't worth its complexity. rapidgzip decodes one file on many threads, and with more than these four it should win. That is on the roadmap, and
 in the README's limitations.
+
+## Plain text: ripgrep wins
+
+One log of 128 MB that isn't compressed, few matches, on a runner with an EPYC 9V74, again a rustc build:
+
+| Tool | Median | Largest process |
+|---|---:|---:|
+| `rg` | 8.2 ms | 127.4 MiB, most of it the file itself |
+| riftgrep | 15.9 ms | 3.4 MiB |
+| `ugrep` | 16.1 ms | 6.3 MiB |
+| `rg -z` | 16.4 ms | 5.3 MiB |
+| `grep` | 51.7 ms | 3.4 MiB |
+
+ripgrep maps the file into its memory, so the kernel copies nothing. Rattle's library can't map files. The copy of 128 MB is what separates `rg` from
+`rg -z` here, and RiftGrep has it too. For compressed files, this copy is of the few compressed bytes and doesn't matter.

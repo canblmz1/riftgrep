@@ -138,6 +138,7 @@ tested. In short:
 ## Limitations
 
 - It looks for fixed strings only. A pattern with regular expression syntax is an error without `-F`, and not a silent mismatch.
+- For logs that aren't compressed, use [ripgrep](https://github.com/BurntSushi/ripgrep). In our development measurements it took half as long there.
 - It searches plain text and gzip, and unpacks no other format. Each file is searched by one thread, while rapidgzip can use all processors
   for a large one.
 - `-i` ignores the case of ASCII letters, and not of others such as `İ` and `ı`.
