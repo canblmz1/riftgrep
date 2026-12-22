@@ -6,5 +6,5 @@
 mod crc;
 mod member;
 
-pub use crc::Crc;
+pub use crc::{Crc, Folding};
 pub use member::{Gunzip, HISTORY, LEAST_ROOM, Pause, Problem, is_gzip};

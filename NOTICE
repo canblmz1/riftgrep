@@ -1,0 +1,10 @@
+RiftGrep
+Copyright 2026 The RiftGrep authors
+
+third_party/rattle-zlib has code from Rattle's zlib example (https://github.com/anthropics/rattle),
+Copyright 2026 Anthropic PBC, under the Apache License 2.0. Parts of that derive from fdeflate, zlib-ng and zlib;
+their licenses are in third_party/rattle-zlib/licenses. Files that RiftGrep changed say so.
+
+The checksum in crates/gunzip/src/crc.rt folds its input with a sparse multiple of the CRC-32 polynomial. The idea
+is from Sam Russell, "Chorba: A novel CRC32 implementation", arXiv:2412.16398. The code and the multiple that it
+uses are RiftGrep's own.

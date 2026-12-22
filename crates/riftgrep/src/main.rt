@@ -1,0 +1,53 @@
+// Copyright 2026 The RiftGrep authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `riftgrep`, which searches gzip files and plain ones for fixed strings.
+//!
+//! This crate is in Rattle's Rust dialect, where arithmetic and indices are checked at run time. The loops that
+//! need speed are in `gunzip` and `scan`.
+
+#![dialect(Rust)]
+
+mod json;
+mod options;
+mod output;
+mod pool;
+mod reader;
+mod search;
+mod walk;
+
+use crate::options::{Options, Request};
+
+pub const MATCHED: i32 = 0;
+pub const NOT_MATCHED: i32 = 1;
+pub const FAILED: i32 = 2;
+
+fn main() {
+    let words: Vec<Vec<u8>> = std::env::args_os().skip(1).map(options::to_bytes).collect();
+    let status = match options::parse(words) {
+        Ok(Request::Search(options)) => run(&options),
+        Ok(Request::Show(text)) => {
+            output::write(text.as_bytes());
+            MATCHED
+        }
+        Err(message) => {
+            output::complain(&format!("{message}\nTry 'riftgrep --help'."));
+            FAILED
+        }
+    };
+    std::process::exit(status);
+}
+
+fn run(options: &Options) -> i32 {
+    let found = walk::files(options);
+    let outcome = pool::search_all(options, &found.files);
+    if outcome.matched && options.is_quiet {
+        MATCHED
+    } else if outcome.failed || found.failed {
+        FAILED
+    } else if outcome.matched {
+        MATCHED
+    } else {
+        NOT_MATCHED
+    }
+}

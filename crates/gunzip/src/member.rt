@@ -4,7 +4,7 @@
 //! A gzip file as a sequence of members.
 
 use bytes::{load16, load32};
-use crate::crc::Crc;
+use crate::crc::{Crc, Folding};
 use inflate::{Inflater, SLACK, Stop};
 
 /// How far back a match may reach.
@@ -55,6 +55,7 @@ enum Stage {
 #[derive(Drop)]
 pub struct Gunzip {
     inflater: Inflater,
+    folding: Folding,
     stage: Stage,
     checksum: u32,
     length: u32,
@@ -125,6 +126,7 @@ impl Gunzip {
     pub fn new() -> Gunzip {
         Gunzip {
             inflater: Inflater::new(),
+            folding: Folding::new(),
             stage: Stage::Start,
             checksum: 0,
             length: 0,
@@ -192,7 +194,7 @@ impl Gunzip {
                     let member = window.split_at_mut(self.base).1;
                     let from = end - self.base;
                     let (to, stop) = self.inflater.run(input, is_last, member, from);
-                    self.checksum = crc.update(self.checksum, member.split_at(to).0.split_at(from).1);
+                    self.checksum = crc.update(&mut self.folding, self.checksum, member.split_at(to).0.split_at(from).1);
                     self.length = self.length.wrapping_add((to - from) as u32);
                     self.at = self.inflater.bits.byte();
                     end = self.base + to;

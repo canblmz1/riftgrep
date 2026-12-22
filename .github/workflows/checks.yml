@@ -1,0 +1,50 @@
+# Tests the code under rustc, a second and independent compiler (see tools/as_rust.py), with checked arithmetic.
+# What the Rattle compiler builds is tested in rattle.yml.
+name: Checks
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "launch/**"]
+  pull_request:
+  workflow_dispatch:
+concurrency: { group: "checks-${{ github.ref }}", cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/as_rust.py /tmp/rs
+      - name: Compile with rustc
+        env: { RUSTC_BOOTSTRAP: 1, RUSTFLAGS: "-Ctarget-cpu=x86-64-v3" }
+        run: |
+          cd /tmp/rs
+          rustc --version
+          cargo build --profile checked & a=$!
+          cargo build --release --target-dir target-release & b=$!
+          wait $a; wait $b
+          mkdir out && cp target/checked/{kernels,riftgrep} out/ && cp target-release/release/riftgrep out/riftgrep-release
+      - uses: actions/upload-artifact@v4
+        with: { name: rustc-build, path: /tmp/rs/out, retention-days: 5 }
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
+          - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 4000 --seed $SEED" }
+          - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
+          - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
+          - { name: checksum, run: "$B/kernels crc $SEED 20000" }
+    name: "test: ${{ matrix.name }}"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: rustc-build, path: /tmp/bin }
+      - run: chmod +x /tmp/bin/* && ${{ matrix.run }}
+        env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }

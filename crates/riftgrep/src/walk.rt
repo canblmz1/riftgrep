@@ -1,0 +1,79 @@
+// Copyright 2026 The RiftGrep authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Which files to search.
+
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use crate::options::Options;
+use crate::output::complain;
+
+pub struct Found {
+    /// In the order of their output. An empty path stands for standard input.
+    pub files: Vec<Vec<u8>>,
+    /// A directory couldn't be listed.
+    pub failed: bool,
+}
+
+pub fn name(path: &[u8]) -> String {
+    if path.is_empty() { "(standard input)".to_string() } else { String::from_utf8_lossy(path).into_owned() }
+}
+
+pub fn files(options: &Options) -> Found {
+    let mut found = Found { files: Vec::new(), failed: false };
+    if options.paths.is_empty() {
+        found.files.push(Vec::new());
+    }
+    for path in &options.paths {
+        if path.as_slice() == b"-" {
+            found.files.push(Vec::new());
+            continue;
+        }
+        // A path that can't be asked about is searched anyway, which then reports why it can't be.
+        let is_directory = std::fs::metadata(OsStr::from_bytes(path)).map(|it| it.is_dir()).unwrap_or(false);
+        if is_directory { below(path.clone(), options, &mut found) } else { found.files.push(path.clone()) }
+    }
+    found
+}
+
+/// Adds the regular files below a directory, by name. Links aren't followed.
+fn below(directory: Vec<u8>, options: &Options, found: &mut Found) {
+    let entries = match std::fs::read_dir(OsStr::from_bytes(&directory)) {
+        Ok(entries) => entries,
+        Err(error) => return refuse(&directory, &error, options, found),
+    };
+    let mut names: Vec<(Vec<u8>, bool)> = Vec::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                refuse(&directory, &error, options, found);
+                break;
+            }
+        };
+        let mut path = directory.clone();
+        if !path.ends_with(b"/") {
+            path.push(b'/');
+        }
+        path.extend_from_slice(&entry.file_name().into_vec());
+        match entry.file_type() {
+            Ok(kind) => {
+                if kind.is_dir() || kind.is_file() {
+                    names.push((path, kind.is_dir()));
+                }
+            }
+            Err(error) => refuse(&path, &error, options, found),
+        }
+    }
+    names.sort();
+    for (path, is_directory) in names {
+        if is_directory { below(path, options, found) } else { found.files.push(path) }
+    }
+}
+
+fn refuse(path: &[u8], error: &std::io::Error, options: &Options, found: &mut Found) {
+    found.failed = true;
+    if !options.is_silent {
+        complain(&format!("{}: {error}", name(path)));
+    }
+}

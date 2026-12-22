@@ -5,11 +5,12 @@
 //!
 //! kernels gunzip INPUT_CHUNK WINDOW FILE...   prints each file's length, CRC-32 and outcome
 //! kernels find SEED ROUNDS                    compares the search with a plain one
+//! kernels crc SEED ROUNDS                     compares the checksum with a plain one
 //! kernels lines SEED ROUNDS                   compares line ends and counts with plain ones
 //! kernels mutate SEED ROUNDS FILE             damages a file, which may fail but must not panic
 //! kernels time FILE NEEDLE                    prints throughputs
 
-use gunzip::{Crc, Gunzip, HISTORY, LEAST_ROOM, Pause};
+use gunzip::{Crc, Folding, Gunzip, HISTORY, LEAST_ROOM, Pause};
 use scan::{Needle, count_newlines, line_end, line_start};
 use std::time::Instant;
 
@@ -61,7 +62,7 @@ fn decode(gunzip: &mut Gunzip, crc: &Crc, file: &[u8], chunk: usize, window: &mu
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let number = |at: usize| arguments[at].parse::<usize>().unwrap();
-    let crc = Crc::new();
+    let (crc, mut folding) = (Crc::new(), Folding::new());
     match arguments[0].as_str() {
         "gunzip" => {
             let (mut gunzip, mut window) = (Gunzip::new(), vec![0; number(2)]);
@@ -69,7 +70,7 @@ fn main() {
                 let (mut sum, mut len) = (0, 0);
                 let file = std::fs::read(path).unwrap();
                 let outcome = decode(&mut gunzip, &crc, &file, number(1), &mut window, &mut |part| {
-                    sum = crc.update(sum, part);
+                    sum = crc.update(&mut folding, sum, part);
                     len += part.len();
                 });
                 println!("{len} {sum:08x} {outcome} {}", path.rsplit(['/', '\\']).next().unwrap());
@@ -90,6 +91,22 @@ fn main() {
                 assert_eq!(Needle::new(&needle, ignores_case).find(&text, from, to), expected, "{text:?} {needle:?} {from} {to} {ignores_case}");
             }
             println!("find agrees");
+        }
+        "crc" => {
+            // A bit at a time, as the format defines it.
+            let plain = |start: u32, data: &[u8]| !data.iter().fold(!start, |mut word, &byte| {
+                word ^= byte as u32;
+                for _ in 0..8 { word = if word & 1 == 1 { word >> 1 ^ 0xedb8_8320 } else { word >> 1 } }
+                word
+            });
+            let mut random = Random(number(1) as u64 | 1);
+            for _ in 0..number(2) {
+                let len = [20, 9000, 9300, 40_000, 70_000][random.below(5)];
+                let data: Vec<u8> = (0..random.below(len)).map(|_| random.next() as u8).collect();
+                let start = random.next() as u32;
+                assert_eq!(crc.update(&mut folding, start, &data), plain(start, &data), "{} bytes", data.len());
+            }
+            println!("crc agrees");
         }
         "lines" => {
             let mut random = Random(number(1) as u64 | 1);
@@ -131,7 +148,7 @@ fn main() {
                 println!("{name:>16} {:8.0} MB/s", text.len() as f64 / 1e6 / times.fold(f64::MAX, f64::min));
             };
             best("gunzip with crc", &mut || { let mut n = 0; decode(&mut gunzip, &crc, &file, 1 << 17, &mut window, &mut |part| n += part.len()); n });
-            best("crc", &mut || text.chunks(1 << 17).fold(0, |sum, part| crc.update(sum, part)) as usize);
+            best("crc", &mut || text.chunks(1 << 17).fold(0, |sum, part| crc.update(&mut folding, sum, part)) as usize);
             best("newlines", &mut || count_newlines(&text, 0, text.len()));
             best("find", &mut || { let (mut at, mut n) = (0, 0); while let Some(i) = needle.find(&text, at, text.len()) { at = i + 1; n += 1; } n });
         }

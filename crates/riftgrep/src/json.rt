@@ -1,0 +1,121 @@
+// Copyright 2026 The RiftGrep authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! JSON lines in the form that `ripgrep --json` has them, but without times.
+
+use scan::Needle;
+use crate::search::put_number;
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn put(buffer: &mut Vec<u8>, text: &str) {
+    buffer.extend_from_slice(text.as_bytes());
+}
+
+/// `{"text":".."}`, or `{"bytes":".."}` in base 64 for what isn't UTF-8.
+fn data(buffer: &mut Vec<u8>, bytes: &[u8]) {
+    if std::str::from_utf8(bytes).is_err() {
+        put(buffer, "{\"bytes\":\"");
+        for three in bytes.chunks(3) {
+            let word = (three[0] as u32) << 16
+                | (*three.get(1).unwrap_or(&0) as u32) << 8
+                | *three.get(2).unwrap_or(&0) as u32;
+            for at in 0..4 {
+                let digit = BASE64[(word >> (18 - 6 * at) & 63) as usize];
+                buffer.push(if at <= three.len() { digit } else { b'=' });
+            }
+        }
+        return put(buffer, "\"}");
+    }
+    put(buffer, "{\"text\":\"");
+    for &byte in bytes {
+        match byte {
+            b'"' => put(buffer, "\\\""),
+            b'\\' => put(buffer, "\\\\"),
+            b'\n' => put(buffer, "\\n"),
+            b'\r' => put(buffer, "\\r"),
+            b'\t' => put(buffer, "\\t"),
+            0..=31 => {
+                put(buffer, "\\u00");
+                buffer.push(b"0123456789abcdef"[(byte >> 4) as usize]);
+                buffer.push(b"0123456789abcdef"[(byte & 15) as usize]);
+            }
+            _ => buffer.push(byte),
+        }
+    }
+    put(buffer, "\"}");
+}
+
+fn path_data(buffer: &mut Vec<u8>, path: &[u8]) {
+    data(buffer, if path.is_empty() { b"<stdin>" } else { path });
+}
+
+pub fn begin(buffer: &mut Vec<u8>, path: &[u8]) {
+    put(buffer, "{\"type\":\"begin\",\"data\":{\"path\":");
+    path_data(buffer, path);
+    put(buffer, "}}\n");
+}
+
+/// Writes a line, and gives how many matches it has. They don't overlap.
+pub fn line(
+    buffer: &mut Vec<u8>,
+    path: &[u8],
+    line: &[u8],
+    has_newline: bool,
+    number: u64,
+    offset: u64,
+    needles: &[Needle],
+) -> u64 {
+    put(buffer, "{\"type\":\"match\",\"data\":{\"path\":");
+    path_data(buffer, path);
+    put(buffer, ",\"lines\":");
+    if has_newline {
+        let mut whole = line.to_vec();
+        whole.push(b'\n');
+        data(buffer, &whole);
+    } else {
+        data(buffer, line);
+    }
+    put(buffer, ",\"line_number\":");
+    put_number(buffer, number);
+    put(buffer, ",\"absolute_offset\":");
+    put_number(buffer, offset);
+    put(buffer, ",\"submatches\":[");
+    let (mut at, mut count) = (0, 0);
+    while at <= line.len() {
+        // The first pattern wins where several start at one place.
+        let mut first: Option<(usize, usize)> = None;
+        for needle in needles {
+            if let Some(place) = needle.find(line, at, line.len()) {
+                if first.map_or(true, |(before, _)| place < before) {
+                    first = Some((place, needle.len()));
+                }
+            }
+        }
+        let Some((start, len)) = first else { break };
+        if count > 0 {
+            buffer.push(b',');
+        }
+        put(buffer, "{\"match\":");
+        data(buffer, &line[start..start + len]);
+        put(buffer, ",\"start\":");
+        put_number(buffer, start as u64);
+        put(buffer, ",\"end\":");
+        put_number(buffer, (start + len) as u64);
+        buffer.push(b'}');
+        count += 1;
+        at = start + if len == 0 { 1 } else { len };
+    }
+    put(buffer, "]}}\n");
+    count
+}
+
+pub fn end(buffer: &mut Vec<u8>, path: &[u8], lines: u64, matches: u64) {
+    put(buffer, "{\"type\":\"end\",\"data\":{\"path\":");
+    path_data(buffer, path);
+    put(buffer, ",\"binary_offset\":null,\"stats\":{\"matched_lines\":");
+    put_number(buffer, lines);
+    put(buffer, ",\"matches\":");
+    put_number(buffer, matches);
+    put(buffer, "}}}\n");
+}

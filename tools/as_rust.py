@@ -52,7 +52,22 @@ def convert(text):
         name for name in m[1].split(", ") if name != "Drop") + ")]", text)
     text = text.replace("use core::slice::chunk_at_mut;", """
 fn chunk_at_mut<const N: usize>(s: &mut [u8], at: usize) -> &mut [u8; N] { (&mut s[at..at + N]).try_into().unwrap() }""")
+    text = text.replace("std::os::unix::ffi", "crate::unix")
     return text.replace("use std::lang::rust::native::thread;", "use std::thread;")
+
+# Lets the tests run on Windows too. There, only paths in UTF-8 work.
+UNIX = """
+#[cfg(unix)]
+mod unix { pub use std::os::unix::ffi::*; }
+#[cfg(windows)]
+mod unix {
+    use std::ffi::{OsStr, OsString};
+    pub trait OsStrExt { fn from_bytes(bytes: &[u8]) -> &Self; }
+    impl OsStrExt for OsStr { fn from_bytes(bytes: &[u8]) -> &OsStr { OsStr::new(std::str::from_utf8(bytes).unwrap()) } }
+    pub trait OsStringExt { fn into_vec(self) -> Vec<u8>; }
+    impl OsStringExt for OsString { fn into_vec(self) -> Vec<u8> { self.into_string().unwrap().into_bytes() } }
+}
+"""
 
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +87,8 @@ def main():
             text = convert(file.read_text(encoding="utf-8"))
             if file.name in ("lib.rt", "main.rt") and file.parent.name == "src":
                 text = "#![feature(portable_simd)]\n#![allow(warnings)]\n" + text
+            if file.name == "main.rt":
+                text += UNIX
             write(out / name / "src" / file.relative_to(ROOT / folder / "src").with_suffix(".rs"), text)
     write(out / "kernels/Cargo.toml", '[package]\nname = "kernels"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\n' +
           'gunzip = { path = "../gunzip" }\nscan = { path = "../scan" }\n')

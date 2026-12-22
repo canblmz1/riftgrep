@@ -1,0 +1,157 @@
+// Copyright 2026 The RiftGrep authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Searches files on several threads, with their output in order.
+
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
+use scan::Needle;
+use crate::options::{Mode, Options};
+use crate::output;
+use crate::reader::Buffers;
+use crate::search::{self, Outcome};
+
+/// A file's output is written in parts of about this size.
+const LONG: usize = 1 << 16;
+
+/// How much output of files that aren't next may wait, for all threads together.
+const MOST_WAITING: usize = 1 << 24;
+
+struct Queue {
+    /// The file whose output is next.
+    turn: usize,
+    /// The output of later files that were searched.
+    done: Vec<Option<Vec<u8>>>,
+    waiting: usize,
+}
+
+struct Shared {
+    next: AtomicUsize,
+    matched: AtomicBool,
+    failed: AtomicBool,
+    queue: Mutex<Queue>,
+    moved: Condvar,
+}
+
+/// The output of one file.
+pub struct Output<'a> {
+    shared: &'a Shared,
+    index: usize,
+    has_turn: bool,
+    buffer: Vec<u8>,
+}
+
+impl Output<'_> {
+    pub fn buffer(&mut self) -> &mut Vec<u8> {
+        &mut self.buffer
+    }
+
+    /// Writes a long output early. If other files come first, it waits for them, so that memory stays bounded.
+    pub fn flush_if_long(&mut self) {
+        if self.buffer.len() < LONG {
+            return;
+        }
+        if !self.has_turn {
+            let mut queue = self.shared.queue.lock().unwrap();
+            if queue.turn != self.index && self.buffer.len() < MOST_WAITING / 16 {
+                return;
+            }
+            while queue.turn != self.index {
+                queue = self.shared.moved.wait(queue).unwrap();
+            }
+            self.has_turn = true;
+        }
+        // The turn stays here, so no other thread writes meanwhile.
+        output::write(&self.buffer);
+        self.buffer.clear();
+    }
+
+    /// Ends the file's output, and gives the buffer back if it is free.
+    fn finish(mut self) -> Vec<u8> {
+        let mut queue = self.shared.queue.lock().unwrap();
+        if queue.turn != self.index {
+            if queue.waiting + self.buffer.len() <= MOST_WAITING {
+                queue.waiting += self.buffer.len();
+                queue.done[self.index] = Some(std::mem::take(&mut self.buffer));
+                return Vec::new();
+            }
+            while queue.turn != self.index {
+                queue = self.shared.moved.wait(queue).unwrap();
+            }
+        }
+        // Everything that is ready goes out in one write.
+        let mut turn = queue.turn + 1;
+        while turn < queue.done.len() {
+            let Some(more) = queue.done[turn].take() else { break };
+            queue.waiting -= more.len();
+            self.buffer.extend_from_slice(&more);
+            if self.buffer.len() >= LONG {
+                output::write(&self.buffer);
+                self.buffer.clear();
+            }
+            turn += 1;
+        }
+        output::write(&self.buffer);
+        queue.turn = turn;
+        drop(queue);
+        self.shared.moved.notify_all();
+        self.buffer.clear();
+        std::mem::take(&mut self.buffer)
+    }
+}
+
+fn work(options: &Options, needles: &[Needle], names_files: bool, files: &[Vec<u8>], shared: &Shared) {
+    let mut buffers = Buffers::new();
+    let mut spare = Vec::new();
+    loop {
+        // With -q, one match is all that matters.
+        if options.is_quiet && shared.matched.load(Ordering::Relaxed) {
+            return;
+        }
+        let index = shared.next.fetch_add(1, Ordering::Relaxed);
+        if index >= files.len() {
+            return;
+        }
+        let mut output = Output { shared, index, has_turn: false, buffer: std::mem::take(&mut spare) };
+        let outcome = search::search(&files[index], options, needles, names_files, &mut buffers, &mut output);
+        if outcome.matched {
+            shared.matched.store(true, Ordering::Relaxed);
+        }
+        if outcome.failed {
+            shared.failed.store(true, Ordering::Relaxed);
+        }
+        spare = output.finish();
+    }
+}
+
+pub fn search_all(options: &Options, files: &[Vec<u8>]) -> Outcome {
+    // A directory names its files even if it has only one.
+    let is_one = files.len() < 2 && options.paths.len() < 2 && files.first() == options.paths.first().or(files.first());
+    let names_files = options.names_files.unwrap_or(!is_one || matches!(options.mode, Mode::Json));
+    let needles: Vec<Needle> =
+        options.patterns.iter().map(|pattern| Needle::new(pattern, options.ignores_case)).collect();
+    let shared = Shared {
+        next: AtomicUsize::new(0),
+        matched: AtomicBool::new(false),
+        failed: AtomicBool::new(false),
+        queue: Mutex::new(Queue { turn: 0, done: vec![None; files.len()], waiting: 0 }),
+        moved: Condvar::new(),
+    };
+    let wanted = if options.threads > 0 {
+        options.threads
+    } else {
+        std::thread::available_parallelism().map(|count| count.get()).unwrap_or(1)
+    };
+    let threads = wanted.min(files.len());
+    if threads <= 1 {
+        work(options, &needles, names_files, files, &shared);
+    } else {
+        std::thread::scope(|scope| {
+            for _ in 1..threads {
+                scope.spawn(|| work(options, &needles, names_files, files, &shared));
+            }
+            work(options, &needles, names_files, files, &shared);
+        });
+    }
+    Outcome { matched: shared.matched.load(Ordering::Relaxed), failed: shared.failed.load(Ordering::Relaxed) }
+}

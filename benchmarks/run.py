@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""run.py DATA RIFTGREP OUT.json [--rounds N] [--only WORKLOAD,..] [--seconds N] [--cold] [--label TEXT]
+
+Times whole commands, from the start of a process to its end. Each workload first has every tool's output compared
+(see verify_outputs.py), and one that differs isn't timed. Then all tools run in turn, in a new random order in each
+round, so that a slow phase of the machine hits all of them. Output goes to /dev/null, but for a pipeline's inner pipe.
+"""
+import argparse, json, os, pathlib, platform, random, shlex, shutil, statistics, subprocess, sys, time
+
+# Name: (folder, pattern, options that all tools know, what it shows)
+WORKLOADS = {
+    "small-sparse": ("small", "NEEDLE_7f3a", "", "thousands of small files, few matches"),
+    "small-none": ("small", "NOT_THERE_AT_ALL", "", "thousands of small files, no match"),
+    "rotated-sparse": ("rotated", "NEEDLE_7f3a", "", "32 rotated logs, few matches"),
+    "rotated-count": ("rotated", "ERROR", "-c", "32 rotated logs, count of 1 in 100 lines"),
+    "large-none": ("large", "NOT_THERE_AT_ALL", "", "one large log, no match"),
+    "large-sparse": ("large", "NEEDLE_7f3a", "", "one large log, few matches"),
+    "large-dense": ("large", "request", "", "one large log, every line matches"),
+    "large-numbers": ("large", "ERROR", "-n", "one large log, line numbers"),
+    "large-nocase": ("large", "upstream TIMEOUT", "-i", "one large log, ignoring case"),
+    "large-fast-sparse": ("large-fast", "NEEDLE_7f3a", "", "one large log compressed with level 1"),
+    "mixed-sparse": ("mixed", "NEEDLE_7f3a", "", "8 compressed and 8 plain logs"),
+    "long-lines": ("long-lines", '"level":"ERROR"', "-c", "lines of 1 MB"),
+    "utf8": ("utf8", "şifre güncellendi", "-c", "Turkish and Chinese text"),
+    "nasa": ("nasa", "shuttle/missions/sts-71", "-c", "NASA's web server log of July 1995"),
+}
+
+
+def tools(riftgrep, cores):
+    """Name: (threads, command with {o} options, {p} pattern and {f} files, the program that it needs)."""
+    each = "for f in {f}; do %s \"$f\" | grep -F {o} --label=\"$f\" -H -e {p}; done"
+    r = shlex.quote(riftgrep)
+    return {
+        "riftgrep -j1": (1, f"{r} -F -H {{o}} -j1 -e {{p}} {{f}}", riftgrep),
+        f"riftgrep -j{cores}": (cores, f"{r} -F -H {{o}} -j{cores} -e {{p}} {{f}}", riftgrep),
+        "zgrep": (1, "zgrep -F -H {o} -e {p} {f}", "zgrep"),
+        "gzip | grep": (1, each % "gzip -dcf", "gzip"),
+        "igzip | grep": (1, each % "igzip -dc", "igzip"),
+        "rg -z -j1": (1, "rg -z -F -H --no-heading --no-ignore -N {o} -j1 -e {p} {f}", "rg"),
+        f"rg -z -j{cores}": (cores, f"rg -z -F -H --no-heading --no-ignore -N {{o}} -j{cores} -e {{p}} {{f}}", "rg"),
+        "ugrep -z -J1": (1, "ugrep -z -F -H {o} -J1 -e {p} {f}", "ugrep"),
+        f"ugrep -z -J{cores}": (cores, f"ugrep -z -F -H {{o}} -J{cores} -e {{p}} {{f}}", "ugrep"),
+    }
+
+
+def command_for(template, workload, data):
+    folder, pattern, options, _ = WORKLOADS[workload]
+    files = sorted(str(it.relative_to(data)) for it in (data / folder).rglob("*") if it.is_file())
+    if folder == "mixed" and "igzip" in template:
+        return None
+    return template.replace("{o}", options).replace("{p}", shlex.quote(pattern)).replace("{f}", " ".join(map(shlex.quote, files)))
+
+
+def once(command, data):
+    """Seconds, seconds of all its processors, and KiB of its largest process."""
+    script = ["bash", "-c", command if command.startswith("for ") else "exec " + command]
+    start = time.perf_counter()
+    child = subprocess.Popen(script, cwd=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _, status, usage = os.wait4(child.pid, 0)
+    seconds = time.perf_counter() - start
+    child.returncode = os.waitstatus_to_exitcode(status)
+    return seconds, usage.ru_utime + usage.ru_stime, usage.ru_maxrss, child.returncode
+
+
+def first_line(command):
+    try:
+        return subprocess.run(command, shell=True, capture_output=True, text=True).stdout.splitlines()[0]
+    except IndexError:
+        return "unknown"
+
+
+def machine():
+    info = dict(line.split(":", 1) for line in open("/proc/cpuinfo") if ":" in line)
+    info = {key.strip(): value.strip() for key, value in info.items()}
+    memory = int(open("/proc/meminfo").readline().split()[1])
+    return {"cpu": info.get("model name"), "processors": os.cpu_count(), "memory_mib": memory >> 10, "kernel": platform.release(),
+            "system": first_line("grep PRETTY_NAME /etc/os-release | cut -d'\"' -f2"),
+            "versions": {name: first_line(name + " --version") for name in ["grep", "gzip", "rg", "ugrep", "igzip", "bash", "python3"]
+                         if shutil.which(name)}}
+
+
+def main():
+    from verify_outputs import differences
+    parser = argparse.ArgumentParser(); parser.add_argument("data", type=pathlib.Path); parser.add_argument("riftgrep")
+    parser.add_argument("out", type=pathlib.Path); parser.add_argument("--rounds", type=int, default=10)
+    parser.add_argument("--only", default=""); parser.add_argument("--seconds", type=float, default=0)
+    parser.add_argument("--cold", action="store_true", help="drop the page cache before each run; needs sudo")
+    parser.add_argument("--label", default="")
+    options = parser.parse_args()
+    cores = os.cpu_count()
+    riftgrep = str(pathlib.Path(options.riftgrep).resolve())
+    available = {name: it for name, it in tools(riftgrep, cores).items() if shutil.which(it[2])}
+    chosen = [it for it in WORKLOADS if (options.data / WORKLOADS[it][0]).exists() and (not options.only or it in options.only.split(","))]
+    manifest = json.loads((options.data / "manifest.json").read_text())
+    result = {"label": options.label, "machine": machine(), "riftgrep": first_line(shlex.quote(riftgrep) + " --version"),
+              "cache": "cold" if options.cold else "warm", "load_before": os.getloadavg(),
+              "data": {key: value for key, value in manifest.items() if key != "files"}, "workloads": {}}
+    rng = random.Random(1)
+    for workload in chosen:
+        folder = WORKLOADS[workload][0] + "/"
+        commands = {name: command_for(it[1], workload, options.data) for name, it in available.items()}
+        commands = {name: it for name, it in commands.items() if it}
+        wrong = differences(commands, options.data)
+        entry = {"what": WORKLOADS[workload][3], "bytes": sum(it["bytes"] for path, it in manifest["files"].items() if path.startswith(folder)),
+                 "contents": sum(it["contents"] for path, it in manifest["files"].items() if path.startswith(folder)),
+                 "files": sum(path.startswith(folder) for path in manifest["files"]), "excluded": wrong, "tools": {}}
+        runs = {name: [] for name in commands if name not in wrong}
+        start, rounds = time.time(), 0
+        while rounds < options.rounds and (rounds < 3 or not options.seconds or time.time() - start < options.seconds):
+            for name in rng.sample(sorted(runs), len(runs)):
+                if options.cold:
+                    subprocess.run("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches", shell=True, check=True, stdout=subprocess.DEVNULL)
+                runs[name].append(once(commands[name], options.data))
+            rounds += 1
+        for name, samples in runs.items():
+            walls = [it[0] for it in samples]
+            middle = statistics.median(walls)
+            entry["tools"][name] = {
+                "threads": available[name][0], "command": commands[name] if len(commands[name]) < 400 else commands[name][:200] + " ...",
+                "status": samples[0][3], "wall": walls, "median": middle, "least": min(walls),
+                "mad": statistics.median(abs(it - middle) for it in walls), "cpu": statistics.median(it[1] for it in samples),
+                "largest_process_kib": max(it[2] for it in samples), "contents_mb_per_s": entry["contents"] / 1e6 / middle}
+        result["workloads"][workload] = entry
+        print(f"\n{workload}: {entry['what']} ({entry['files']} files, {entry['contents'] / 1e6:.0f} MB, {rounds} rounds)")
+        for name, it in sorted(entry["tools"].items(), key=lambda pair: pair[1]["median"]):
+            print(f"  {name:16} {it['median'] * 1000:9.1f} ms ±{it['mad'] * 1000:6.1f}  cpu {it['cpu'] * 1000:9.1f} ms "
+                  f"{it['largest_process_kib'] / 1024:7.1f} MiB {it['contents_mb_per_s']:7.0f} MB/s")
+        for name, reason in wrong.items():
+            print(f"  {name:16} not timed: {reason}")
+        sys.stdout.flush()
+    result["load_after"] = os.getloadavg()
+    options.out.parent.mkdir(parents=True, exist_ok=True)
+    options.out.write_text(json.dumps(result, indent=1) + "\n")
+
+
+if __name__ == "__main__":
+    main()
