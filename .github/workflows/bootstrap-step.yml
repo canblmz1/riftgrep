@@ -1,0 +1,72 @@
+# One job of the bootstrap. It restores the last checkpoint, reaches its goals and saves a new one.
+name: Bootstrap step
+on:
+  workflow_call:
+    inputs:
+      goals: { type: string, required: true }
+      from: { type: string, default: "" }
+      to: { type: string, required: true }
+      resumable: { type: boolean, default: false }
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    env:
+      JOBS: 4
+      JOB_MEMORY: 2
+      STAGE1_MINUTES: 280
+      SOURCE: /home/runner/work/rattle-src
+    steps:
+      - uses: actions/checkout@v4
+      - name: Describe the runner
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; nproc; free -g; df -h /
+          grep -qw avx2 /proc/cpuinfo
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo swapoff -a; sudo rm -f /mnt/swapfile /swapfile
+          sudo fallocate -l 12G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          free -g; df -h /
+      - name: Fetch the pinned sources
+        run: bash toolchain/fetch.sh "$SOURCE"
+      - name: Fetch the checkpoint
+        if: inputs.from != ''
+        uses: actions/download-artifact@v4
+        with: { name: "${{ inputs.from }}", path: /home/runner/checkpoint }
+      - name: Unpack the checkpoint
+        if: inputs.from != ''
+        run: |
+          tar -I 'zstd -T0' -xpf /home/runner/checkpoint/checkpoint.tar.zst -C /
+          rm -rf /home/runner/checkpoint
+      - name: Reach ${{ inputs.goals }}
+        run: |
+          status=0
+          bash toolchain/bootstrap.sh "$SOURCE" ${{ inputs.goals }} || status=$?
+          if [ "$status" = 75 ] && [ "${{ inputs.resumable }}" = true ]; then
+            echo "::notice::out of time, the next job goes on"; exit 0
+          fi
+          exit "$status"
+      - name: Pack the checkpoint
+        run: |
+          mkdir -p /home/runner/out
+          cd /
+          keep=()
+          for path in "${SOURCE#/}/rattle/build" home/runner/.cargo/registry home/runner/.rustup/toolchains; do
+            [ -e "$path" ] && keep+=("$path")
+          done
+          skip=()
+          if [ -e "$SOURCE/rattle/build/.done-stage1" ]; then
+            skip+=(--exclude='*/build/stage1/bootstrap.work' --exclude='*/build/stage1/antt-cache')
+          fi
+          tar "${skip[@]}" -I 'zstd -T0 -3' -cpf /home/runner/out/checkpoint.tar.zst "${keep[@]}"
+          ls -lh /home/runner/out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.to }}
+          path: /home/runner/out/checkpoint.tar.zst
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error

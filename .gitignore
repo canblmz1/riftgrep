@@ -1,0 +1,7 @@
+/build/
+/bazel-*
+/.toolchain/
+/benchmarks/data/
+/benchmarks/tools/
+__pycache__/
+*.pyc

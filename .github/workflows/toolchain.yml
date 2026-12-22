@@ -1,0 +1,34 @@
+# Builds the Rattle compiler from the pinned upstream sources. Upstream publishes no binaries.
+name: Toolchain
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - toolchain/REVISION
+      - toolchain/bootstrap.sh
+      - .github/workflows/toolchain.yml
+      - .github/workflows/bootstrap-step.yml
+concurrency: { group: toolchain, cancel-in-progress: false }
+permissions:
+  contents: read
+jobs:
+  stage1:
+    uses: ./.github/workflows/bootstrap-step.yml
+    with: { goals: antt stage1, to: checkpoint-1, resumable: true }
+  stage1-resumed:
+    needs: stage1
+    uses: ./.github/workflows/bootstrap-step.yml
+    with: { goals: antt stage1, from: checkpoint-1, to: checkpoint-2 }
+  stage3:
+    needs: stage1-resumed
+    uses: ./.github/workflows/bootstrap-step.yml
+    with: { goals: stage2 stage3, from: checkpoint-2, to: checkpoint-3 }
+  stage4:
+    needs: stage3
+    uses: ./.github/workflows/bootstrap-step.yml
+    with: { goals: stage4, from: checkpoint-3, to: checkpoint-4 }
+  stage5:
+    needs: stage4
+    uses: ./.github/workflows/bootstrap-step.yml
+    with: { goals: stage5 finish, from: checkpoint-4, to: checkpoint-5 }
