@@ -94,4 +94,5 @@ def main():
           'gunzip = { path = "../gunzip" }\nscan = { path = "../scan" }\n')
     write(out / "kernels/src/main.rs", (ROOT / "tests/kernels/src/main.rs").read_text(encoding="utf-8"))
 
-main()
+if __name__ == "__main__":
+    main()

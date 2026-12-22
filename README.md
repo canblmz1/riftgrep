@@ -1,6 +1,153 @@
-# RiftGrep
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo-light.svg" alt="RiftGrep" width="420">
+  </picture>
+</p>
 
-A search tool for gzip-compressed logs, written in [Rattle](https://github.com/anthropics/rattle).
+<p align="center">
+  <a href="https://github.com/canblmz1/riftgrep/actions/workflows/checks.yml"><img src="https://github.com/canblmz1/riftgrep/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
+</p>
 
-**Status: in development. Nothing here is ready to use yet.** The first step is building the Rattle
-compiler from source, which upstream does not publish in binary form.
+**RiftGrep searches gzip-compressed logs in place, without starting a `gzip` for each file or unpacking anything to disk.**
+
+```console
+$ riftgrep NEEDLE_7f3a rotated/
+rotated/service.log.02.gz:2025-10-09T08:53:33.020Z web-12 WARN request id=fc2fbe9af658 path=/login status=200 took=62ms NEEDLE_7f3a
+rotated/service.log.07.gz:2025-10-09T08:53:49.364Z web-06 INFO request id=aceadec86176 path=/api/v1/users/16169170 status=200 took=612ms NEEDLE_7f3a
+rotated/service.log.25.gz:2025-10-09T08:56:16.271Z web-23 INFO request id=4307984b3bf6 path=/static/app.10835814.js status=200 took=26ms NEEDLE_7f3a
+```
+
+It is a small command-line tool for Linux, written in [Rattle](https://github.com/anthropics/rattle), a new language in the style of Rust whose
+compiler can check proofs. Rattle is a research preview, and so is this: **please don't use it in production.**
+
+## Results
+
+<!-- results -->
+There are no published results yet. They have to come from the binary that Rattle's own compiler makes, and that compiler is still being
+built from source. [BENCHMARKS.md](BENCHMARKS.md) will have them, with the raw data and with what turned out badly.
+<!-- /results -->
+
+## Installation
+
+There is no release yet. Until then, RiftGrep has to be built from source, and its compiler first, which takes hours:
+[docs/distribution.md](docs/distribution.md) has the commands. It runs on x86-64 Linux with AVX2 (Intel since Haswell, AMD since Zen) and
+on nothing else. The binary is static and needs no libraries.
+
+## Quick start
+
+```sh
+riftgrep ERROR /var/log/nginx/*.gz        # some files
+riftgrep ERROR /var/log/nginx             # a folder, compressed and plain files alike
+kubectl logs web-0 | riftgrep timeout     # standard input, compressed or not
+```
+
+Files are recognized as gzip by their first bytes, whatever they are called.
+
+## Examples
+
+Count the matching lines of each file:
+
+```console
+$ riftgrep -c ERROR rotated/service.log.0[0-3].gz
+rotated/service.log.00.gz:90
+rotated/service.log.01.gz:97
+rotated/service.log.02.gz:95
+rotated/service.log.03.gz:77
+```
+
+Show line numbers, which count the lines of the unpacked text:
+
+```console
+$ riftgrep -n "deadline exceeded" rotated/service.log.00.gz
+1414:2025-10-09T08:53:47.457Z web-10 ERROR request id=aa66845613ea path=/api/v1/orders status=500 took=331ms deadline exceeded
+...
+```
+
+| To | Use |
+|---|---|
+| look for text with special characters | `riftgrep -F 'GET /a?b=[1]' access.log.gz` |
+| look for one of several strings | `riftgrep -e ERROR -e FATAL logs/` |
+| ignore the case of ASCII letters | `riftgrep -i "connection reset" logs/` |
+| get only the names of files | `riftgrep -l OutOfMemory logs/` |
+| ask in a script whether there is a match | `if riftgrep -q FATAL logs/; then ...` |
+| feed another program | `riftgrep --json ERROR logs/ \| jq ...` |
+| use fewer processors | `riftgrep -j 2 ERROR logs/` |
+
+`riftgrep --help` has all options. The status is 0 if a line was selected, 1 if none was, and 2 after an error.
+
+## Why
+
+Old logs are nearly always gzip files, and most tools treat them as an afterthought. `zgrep` starts three processes for each file, and `rg -z`
+starts one, which is most of the time if there are thousands of small files. Pipelines like `gzip -dc | grep` lose the file names.
+ugrep does decompress by itself, and is the tool to compare with.
+
+RiftGrep does one thing: it decodes gzip and searches the decoded text in the same thread and the same buffer, while it is still in the
+processor's cache. The second reason is curiosity: how far does a language with proofs get in a program whose work is all tight loops?
+
+## Architecture
+
+```
+ paths ─ walk ─ files ─┬─ thread 1 ─ reader ─ gunzip ─ window ─ search ─ output ─┐
+                       ├─ thread 2 ─  ...                                        ├─ in order ─ stdout
+                       └─ thread n ─  ...                                        ┘
+```
+
+- **Decoding**: the DEFLATE decoder of Rattle's zlib example, changed to work in parts. Its tables give several symbols for one lookup.
+- **Checksums**: each member's CRC-32 is checked. Rattle has no carry-less multiplication, so it is folded with exclusive ors over a sparse multiple of
+  the polynomial.
+- **Searching**: 32 places at a time, by the two bytes of the pattern that logs have least often.
+- **Memory**: a window of 256 KiB for each thread, which grows only for longer lines.
+- **Output**: in the same order for any number of threads.
+
+[docs/architecture.md](docs/architecture.md) goes further, and [DECISIONS.md](DECISIONS.md) has the reasons and what was rejected.
+
+## Compatibility
+
+| | RiftGrep | zgrep | ripgrep `-z` | ugrep `-z` |
+|---|---|---|---|---|
+| gzip, also with several members | Yes | Yes | Yes | Yes |
+| bzip2, xz, zstd and others | No | No | Yes | Yes |
+| Regular expressions | **No** | Yes | Yes | Yes |
+| Context lines (`-A`, `-B`, `-C`) | No | Yes | Yes | Yes |
+| Ignore files such as `.gitignore` | No | No | Yes | Optional |
+| Several files at once | Yes | No | Yes | Yes |
+| Compressed standard input | Yes | Yes | No | Yes |
+| The same order for any number of threads | Yes | One thread | Only with `--sort`, on one thread | Optional |
+| Systems | x86-64 Linux with AVX2 | Nearly all | Nearly all | Nearly all |
+
+Options that exist mean what they mean in grep. That doesn't make RiftGrep a replacement for any of these.
+[docs/competitors.md](docs/competitors.md) lists the differences that we know of, with links into the sources.
+
+## How it is measured
+
+Whole commands are timed, from start to end, with their output going to a file in memory. A tool is timed only if its output equals the
+others'. The files are generated from a fixed seed, plus public logs. Tools run in random order, and the reports have medians and their spread.
+[benchmarks/README.md](benchmarks/README.md) has the commands to do it yourself.
+
+## What is verified
+
+RiftGrep as a whole is **not** verified. [docs/verification.md](docs/verification.md) says of each part whether it is proved, checked at run time or only
+tested. In short:
+
+- **Proved**: nothing yet. The contracts of the line kernels are written, and their proofs are in progress.
+- **Checked at run time**: all arithmetic and indices but those of these kernels, the decoder included. A mistake there ends the program.
+- **Tested**: against zgrep, grep, Python's zlib and a small model, with random files, random options and damaged files.
+
+## Limitations
+
+- It looks for fixed strings only. A pattern with regular expression syntax is an error without `-F`, and not a silent mismatch.
+- It reads gzip only, and one large file on one thread. rapidgzip can use all processors for that.
+- `-i` ignores the case of ASCII letters, and not of others such as `İ` and `ı`.
+- The compiler is a research preview that isn't maintained and has known bugs. RiftGrep has had no security audit. Don't run it on hostile
+  files where that matters: [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Most of the code can be worked on without Rattle's compiler, since a script turns it into Rust for tests. [CONTRIBUTING.md](CONTRIBUTING.md) explains
+how, and [ROADMAP.md](ROADMAP.md) has what would help most. The most useful report is a file on which RiftGrep and zgrep disagree.
+
+## License
+
+[Apache License 2.0](LICENSE). The decoder comes from Rattle's zlib example, and [NOTICE](NOTICE) names all that RiftGrep builds on. This is an
+independent project. It isn't made or endorsed by Anthropic.
