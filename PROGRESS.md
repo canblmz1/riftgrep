@@ -6,9 +6,9 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 
 | Part | State |
 |---|---|
-| Compiler built from pinned sources | Running on GitHub's runners |
+| Compiler built from pinned sources | Stage 1 of 5 is done, after 3 hours and 14 minutes on GitHub's runners |
 | Decoder, search kernels, command line | Written; tested under rustc |
-| The same, compiled by Rattle | Waiting for the compiler |
+| The same, compiled by Rattle | [Compiled by the stage 1 compiler](https://github.com/canblmz1/riftgrep/actions/runs/51151471341), which has no optimizer, and the tests pass. The final compiler comes later |
 | Proofs | The lemmas for the line kernels and for the string search are checked. None of the code is yet, which needs the compiler |
 | Benchmark suite | Written; results wait for the Rattle build |
 | Release | Nothing published |

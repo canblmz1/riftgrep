@@ -76,10 +76,26 @@ jobs:
       - run: ls -l out && sha256sum out/*
       - uses: actions/upload-artifact@v7
         with: { name: "early-${{ matrix.program }}", path: out, retention-days: 3 }
-      - name: Test
-        run: |
-          if [ ${{ matrix.program }} = kernels ]; then
-            out/kernels find 1 50000 && out/kernels lines 1 50000 && out/kernels crc 1 2000
-          else
-            python3 tests/cli/cases.py out/riftgrep && python3 tests/cli/differential.py out/riftgrep --rounds 300 --seed 1
-          fi
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
+          - { name: more than 4 GiB, run: "python3 tests/cli/large.py $B/riftgrep" }
+          - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed $SEED" }
+          - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 800 --seed 7 --zgrep" }
+          - { name: against ripgrep, run: "bash benchmarks/install_tools.sh /tmp/tools rg && PATH=/tmp/tools/bin:$PATH python3 tests/cli/differential.py $B/riftgrep --rounds 300 --seed 9 --rg" }
+          - { name: search kernels, run: "$B/kernels find $SEED 300000 && $B/kernels lines $SEED 200000" }
+          - { name: checksum, run: "$B/kernels crc $SEED 5000" }
+          - { name: decoder, run: "bash tests/kernels/decoder.sh $B/kernels $SEED" }
+    name: "test: ${{ matrix.name }}"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { pattern: "early-*", merge-multiple: true, path: /tmp/bin }
+      - run: chmod +x /tmp/bin/* && ${{ matrix.run }}
+        env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }
