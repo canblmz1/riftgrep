@@ -1,0 +1,9 @@
+"""Checks RiftGrep's proofs. See docs/verification.md; tools/build.sh builds without them, and without Bazel."""
+
+module(name = "riftgrep")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle-src/rattle",  # toolchain/fetch.sh ../rattle-src
+)

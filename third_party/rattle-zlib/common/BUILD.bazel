@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "common",
+    deps = [
+        "//third_party/rattle-zlib/bytes",
+        "@rattle//library/std",
+    ],
+)

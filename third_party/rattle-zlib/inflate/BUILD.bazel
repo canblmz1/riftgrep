@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "inflate",
+    deps = [
+        "//third_party/rattle-zlib/bytes",
+        "//third_party/rattle-zlib/common",
+        "@rattle//library/std",
+    ],
+)

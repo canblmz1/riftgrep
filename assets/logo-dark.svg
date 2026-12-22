@@ -1,9 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="420" height="96" role="img" aria-labelledby="t">
   <title id="t">RiftGrep</title>
-  <style>
-    .ink { fill: #1f2933 } .line { fill: #9aa5b1 } .hit { fill: #e8590c }
-    @media (prefers-color-scheme: dark) { .ink { fill: #f0f4f8 } .line { fill: #627d98 } .hit { fill: #ff922b } }
-  </style>
+  <style>.ink { fill: #f0f4f8 } .line { fill: #627d98 } .hit { fill: #ff922b }</style>
   <!-- Lines of text, split by a rift, with the match showing through it. -->
   <g>
     <path class="line" d="M8 16h30l-4 8H8z M46 16h34v8H42z"/>

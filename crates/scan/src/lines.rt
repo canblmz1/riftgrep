@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Line ends.
+//!
+//! This is plain Rattle: nothing in the loops is checked at run time, and all of it has to be proved. Each function
+//! checks its arguments once, so that its callers have nothing to prove.
 
 use core::simd::prelude::{SimdPartialEq, u8x32};
 
@@ -9,6 +12,7 @@ const NEWLINE: u8 = b'\n';
 
 ghost { from native.List use get_or };
 
+#[total]
 #[inline(always)]
 fn newlines(text: &[u8], at: usize) -> u64
     requires { at + 32 ≤ length text.now }
@@ -22,9 +26,11 @@ fn newlines(text: &[u8], at: usize) -> u64
 /// How many newlines are in `text[from..to]`.
 #[inline(never)]
 pub fn count_newlines(text: &[u8], from: usize, to: usize) -> usize
-    requires { from ≤ to × to ≤ length text.now }
     ensures { result ≡ specs.count 10 (take (to - from) (drop from text.now)) }
+    panics_only_if { from ≤ to × to ≤ length text.now → ⊥ }
+    total_if { from ≤ to × to ≤ length text.now }
 {
+    assert!(from <= to && to <= text.len());
     let mut at = from;
     let mut count = 0;
     'blocks: while to - at >= 32 {
@@ -41,11 +47,13 @@ pub fn count_newlines(text: &[u8], from: usize, to: usize) -> usize
 /// The place after the last newline of `text[from..at]`, or `from`.
 #[inline(never)]
 pub fn line_start(text: &[u8], from: usize, mut at: usize) -> usize
-    requires { from ≤ at × at ≤ length text.now }
     ensures within { from ≤ result × result ≤ at }
     ensures last { specs.Free 10 text.now result at }
     ensures newline { from < result → get_or text.now (result - 1) 0 ≡ 10 }
+    panics_only_if { from ≤ at × at ≤ length text.now → ⊥ }
+    total_if { from ≤ at × at ≤ length text.now }
 {
+    assert!(from <= at && at <= text.len());
     'blocks: while at - from >= 32 {
         let mask = newlines(text, at - 32);
         if mask != 0 {
@@ -65,11 +73,13 @@ pub fn line_start(text: &[u8], from: usize, mut at: usize) -> usize
 /// The place of the first newline of `text[at..to]`, or `to`.
 #[inline(never)]
 pub fn line_end(text: &[u8], mut at: usize, to: usize) -> usize
-    requires { at ≤ to × to ≤ length text.now }
     ensures within { at ≤ result × result ≤ to }
     ensures first { specs.Free 10 text.now at result }
     ensures newline { result < to → get_or text.now result 0 ≡ 10 }
+    panics_only_if { at ≤ to × to ≤ length text.now → ⊥ }
+    total_if { at ≤ to × to ≤ length text.now }
 {
+    assert!(at <= to && to <= text.len());
     'blocks: while to - at >= 32 {
         let mask = newlines(text, at);
         if mask != 0 {

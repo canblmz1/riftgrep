@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "riftgrep",
+    o3 = True,
+    deps = [
+        "//crates/gunzip",
+        "//crates/scan",
+        "@rattle//library/std",
+    ],
+)

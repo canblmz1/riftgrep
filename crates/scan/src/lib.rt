@@ -4,7 +4,6 @@
 //! Finds fixed strings and line ends, 32 bytes at a time.
 
 #![targets("x86_64-linux")]
-#![total]
 
 mod lines;
 mod needle;

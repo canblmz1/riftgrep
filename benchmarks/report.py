@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""report.py RESULT.json [--charts FOLDER] [--workloads A,B,..]: the Markdown tables of a result of run.py, and its charts.
+"""report.py RESULT.json [--charts FOLDER] [--workloads A,B,..] [--best]: the Markdown tables of a result of run.py, and its charts.
 
 Every number in a table or a chart comes from the file. Nothing is typed by hand.
 """
-import argparse, json, pathlib
+import argparse, json, pathlib, re
 from xml.sax.saxutils import escape
 
 STYLE = """
-    text { font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #666666 }
-    .title { font-size: 15px; font-weight: 600; fill: #191919 } .name, .value { fill: #191919 }
-    .value { font-variant-numeric: tabular-nums } .ours { fill: #257de0 } .other { fill: #a3a3a3 } .base { stroke: #c2c2c2 }
-    .strong { font-weight: 600 }
-    @media (prefers-color-scheme: dark) {
-      text { fill: #9c9c9c } .title, .name, .value { fill: #efefef } .ours { fill: #338ced } .other { fill: #6b6b6b } .base { stroke: #474747 }
-    }"""
+    text {{ font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: {quiet} }}
+    .title {{ font-size: 15px; font-weight: 600; fill: {ink} }} .name, .value {{ fill: {ink} }}
+    .value {{ font-variant-numeric: tabular-nums }} .ours {{ fill: {ours} }} .other {{ fill: {other} }} .base {{ stroke: {base} }}
+    .strong {{ font-weight: 600 }}"""
+# GitHub picks the file for its theme with <picture>. A media query inside an SVG would follow the system's instead.
+THEMES = {
+    "light": {"quiet": "#666666", "ink": "#191919", "ours": "#257de0", "other": "#a3a3a3", "base": "#c2c2c2"},
+    "dark": {"quiet": "#9c9c9c", "ink": "#efefef", "ours": "#338ced", "other": "#6b6b6b", "base": "#474747"},
+}
 
 
 def duration(seconds):
@@ -33,7 +35,7 @@ def table(name, entry):
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for tool, it in ranked(entry):
         ratio = it["median"] / ours[it["threads"]] if it["threads"] in ours else None
-        cells = [tool, it["threads"], duration(it["median"]), duration(it["mad"]), duration(it["cpu"]),
+        cells = [tool.replace("|", "\\|"), "1 + 1" if "|" in tool and it["threads"] == 1 else it["threads"], duration(it["median"]), duration(it["mad"]), duration(it["cpu"]),
                  f"{it['largest_process_kib'] / 1024:.1f} MiB", f"{it['contents_mb_per_s']:,.0f} MB",
                  "" if ratio is None or tool.startswith("riftgrep") else f"{ratio:.2f}"]
         mark = "**" if tool.startswith("riftgrep") else ""
@@ -43,13 +45,19 @@ def table(name, entry):
     return "\n".join(lines) + "\n"
 
 
-def chart(result, names):
+def fastest(rows):
+    """Each tool's fastest number of threads."""
+    seen = set()
+    return [(tool, it) for tool, it in rows if not ((name := re.sub(r" -[jJP]\s?\d+", "", tool)) in seen or seen.add(name))]
+
+
+def chart(result, names, theme, best):
     """One panel for each workload, with its own scale from 0. Shorter is better."""
     row, left, width, right = 24, 160, 760, 74
     parts, y = [], 24
     for name in names:
         entry = result["workloads"][name]
-        rows = ranked(entry)
+        rows = fastest(ranked(entry)) if best else ranked(entry)
         longest = rows[-1][1]["median"]
         parts.append(f'<text class="title" x="0" y="{y}">{escape(entry["what"][0].upper() + entry["what"][1:])}</text>')
         y += 14
@@ -63,15 +71,20 @@ def chart(result, names):
             y += row
         parts.append(f'<path class="base" d="M{left} {top}V{y}"/>')
         y += 38
-    note = f"Median time of the whole command, {result['cache']} cache, {result['machine']['cpu']}, {result['machine']['processors']} threads. Shorter is better."
-    parts.append(f'<text x="0" y="{y - 8}">{escape(note)}</text>')
+    machine = result["machine"]
+    notes = [f"Median time of the whole command, {result['cache']} cache, {machine['cpu']}, {machine['processors']} threads.",
+             "Each tool with its fastest number of threads. " * best + "Shorter is better."]
+    for note in notes:
+        parts.append(f'<text x="0" y="{y - 8}">{escape(note)}</text>')
+        y += 18
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img">\n'
-            f"  <title>{escape(note)}</title>\n  <style>{STYLE}\n  </style>\n  " + "\n  ".join(parts) + "\n</svg>\n")
+            f"  <title>{escape(" ".join(notes))}</title>\n  <style>{STYLE.format(**THEMES[theme])}\n  </style>\n  " + "\n  ".join(parts) + "\n</svg>\n")
 
 
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument("result", type=pathlib.Path)
     parser.add_argument("--charts", type=pathlib.Path); parser.add_argument("--workloads", default="small-sparse,rotated-sparse,large-sparse,large-dense")
+    parser.add_argument("--best", action="store_true", help="in charts, show each tool only with its fastest number of threads")
     options = parser.parse_args()
     result = json.loads(options.result.read_text())
     machine = result["machine"]
@@ -84,7 +97,9 @@ def main():
     names = [it for it in options.workloads.split(",") if it in result["workloads"]]
     if options.charts and names:
         options.charts.mkdir(parents=True, exist_ok=True)
-        (options.charts / f"{options.result.stem}.svg").write_text(chart(result, names), encoding="utf-8", newline="\n")
+        for theme in THEMES:
+            drawing = chart(result, names, theme, options.best)
+            (options.charts / f"{options.result.stem}{'-best' * options.best}-{theme}.svg").write_text(drawing, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

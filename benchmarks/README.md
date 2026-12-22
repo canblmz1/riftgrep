@@ -46,4 +46,5 @@ workloads.
 
 - The generated logs compress better than many real ones, about 5 to 1. Decoders are faster on such data.
 - GitHub's runners are virtual machines with neighbours. Compare tools within a run, not runs with each other.
-- `igzip` and `rapidgzip` don't search. They stand for the fastest pipelines that one can build from ready parts.
+- `igzip` and `rapidgzip` don't search. They stand for the fastest pipelines that one can build from ready parts. In a pipeline, `grep` runs
+  at the same time on another processor, which the tables show as "1 + 1" threads.

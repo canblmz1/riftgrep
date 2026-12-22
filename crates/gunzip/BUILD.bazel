@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "gunzip",
+    deps = [
+        "//third_party/rattle-zlib/bytes",
+        "//third_party/rattle-zlib/inflate",
+        "@rattle//library/std",
+    ],
+)
