@@ -1,0 +1,55 @@
+# Prepares a release: builds it twice, tests it, and keeps the files with the run. It publishes nothing by itself. With
+# `draft`, it also makes a draft release, which only the repository's owners see until one of them publishes it by hand.
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      draft: { type: boolean, default: false, description: "make a draft release too" }
+permissions:
+  contents: read
+env:
+  SOURCE: /home/runner/work/rattle-src
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: echo "key=rattle-$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}", fail-on-cache-miss: true }
+      - name: Fetch the standard library
+        run: mv "$SOURCE/rattle/build/rattle" /tmp/rattle && rm -rf "$SOURCE" && bash toolchain/fetch.sh "$SOURCE" && install -D /tmp/rattle "$SOURCE/rattle/build/rattle"
+      - name: Build twice, which has to give the same bytes
+        run: |
+          bash tools/build.sh "$SOURCE" /tmp/one/riftgrep -O3 --whole-program
+          bash tools/build.sh "$SOURCE" /tmp/two/riftgrep -O3 --whole-program
+          cmp /tmp/one/riftgrep /tmp/two/riftgrep
+      - name: Package
+        run: bash tools/package.sh "$SOURCE" /tmp/one/riftgrep dist
+      - name: Install the packages as a user would, and test what is installed
+        run: |
+          tar -xzf dist/riftgrep-*-x86_64-linux.tar.gz -C /tmp
+          cmp /tmp/riftgrep-*-x86_64-linux/riftgrep /tmp/one/riftgrep
+          sudo dpkg -i dist/riftgrep_*_amd64.deb
+          python3 tests/cli/cases.py /usr/bin/riftgrep
+          python3 tests/cli/differential.py /usr/bin/riftgrep --rounds 1000 --seed ${{ github.run_number }}
+      - uses: actions/upload-artifact@v7
+        with: { name: release, path: dist }
+  draft:
+    if: inputs.draft
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: release, path: dist }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          version=$(basename dist/riftgrep-*-x86_64-linux.tar.gz | sed -E 's/^riftgrep-(.*)-x86_64-linux\.tar\.gz$/\1/')
+          awk -v version="$version" '/^## /{on = index($0, version)} on' CHANGELOG.md > notes.md
+          gh release create "v$version" --draft --prerelease --title "RiftGrep $version" --notes-file notes.md dist/*
