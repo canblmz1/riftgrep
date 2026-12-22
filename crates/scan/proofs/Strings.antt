@@ -15,10 +15,10 @@ from native.Bits use
     test_bit_of_lt-two-pow, two-pow-pos, zero-test_bit
 from native.Bool use eqb
 from native.List use
-    drop, get_or, get_or-drop, get_or-replicate, get_or-take, length, length-replicate, length-take_of_le,
-    length-zip_with, lengths, replicate, take
+    drop, get_or, get_or-drop, get_or-replicate, get_or-take, length, length-take_of_le, length-zip_with,
+    lengths, replicate, take
 from native.Nat use div-add-mod, div-eq_of_lt, mul-add-div, mul-suc
-from std.Bool use Bool, false, true, ◌&&◌
+from std.Bool use false, true
 from std.List use List, zip_with
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌

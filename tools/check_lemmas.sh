@@ -22,14 +22,14 @@ definition() {
     awk -v name="$2" '!on && $0 ~ "^(abbrev )?pub (record )?" name " " { on = 1 } on && !NF { exit } on' "$source/rattle/$1"
 }
 {
-    echo 'from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌'
+    echo 'from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌'
     echo 'from native.Bits use test_bit, test_bit-suc, test_bit-zero, zero-test_bit'
     echo 'from native.Bool use eqb'
     echo 'from native.List use get_or, length'
     echo 'pub from native.List use replicate'
     echo 'from std.Bool use Bool, cond, false, true, ◌&&◌'
     echo 'from std.List use List, [], zip_with, ◌∷◌'
-    echo 'from std.Path use ap, ◌∙◌, ◌≡◌'
+    echo 'from std.Path use ap, refl, ◌∙◌, ◌≡◌'
     for name in LeadingZeros TrailingZeros count_ones; do echo; definition library/core/specs/Numbers/Bits.antt $name; done
     echo; definition logic/semantics/denotation/src/Vectors.antt bitmask
     echo; definition library/core/specs/Numbers/Simd.antt both
@@ -58,4 +58,6 @@ rename crates/scan/specs/Lib.antt > "$work/src/Specs.antt"
 cat "$work/src/Library.antt"
 cd "$work"
 "$antt" check --allow-holes src 2>&1 | grep -v -e 'admitted (unchanged' -e ' 0 rejected, 0 with holes' | cut -c1-2000 || true
-"$antt" check src > /dev/null 2>&1 && echo "All lemmas hold."
+# The verdict trusts no cache.
+"$antt" check --no-cache src 2>&1 | tail -2 | cut -c1-600
+[ "${PIPESTATUS[0]}" = 0 ] && echo "All lemmas hold."
