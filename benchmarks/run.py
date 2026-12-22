@@ -34,8 +34,9 @@ WORKLOADS = {
 
 
 def tools(riftgrep, cores):
-    """Name: (threads, command with {o} options, {p} pattern and {f} files, the program that it needs)."""
+    """Name: (threads, command with {o} options, {p} pattern, {f} files and {n} files for a process, the program that it needs)."""
     each = "for f in {f}; do %s \"$f\" | grep -F {o} --label=\"$f\" -H -e {p}; done"
+    several = f"printf '%s\\0' {{f}} | xargs -0 -P {cores} -n {{n}} "
     r = shlex.quote(riftgrep)
     return {
         "riftgrep -j1": (1, f"{r} -F -H {{o}} -j1 -e {{p}} {{f}}", riftgrep),
@@ -43,6 +44,9 @@ def tools(riftgrep, cores):
         "zgrep": (1, "zgrep -F -H {o} -e {p} {f}", "zgrep"),
         "gzip | grep": (1, each % "gzip -dcf", "gzip"),
         "igzip | grep": (1, each % "igzip -dc", "igzip"),
+        f"xargs -P{cores} zgrep": (cores, several + "zgrep -F -H {o} -e {p}", "zgrep"),
+        f"xargs -P{cores} igzip | grep":
+            (cores, several + "bash -c 'for f; do igzip -dc \"$f\" | grep -F {o} --label=\"$f\" -H -e \"$0\"; done' {p}", "igzip"),
         f"rapidgzip -P{cores} | grep": (cores, each % f"rapidgzip -dc -P {cores}", "rapidgzip"),
         "rg -z -j1": (1, "rg -z -F -H --no-heading --no-ignore -N {o} -j1 -e {p} {f}", "rg"),
         f"rg -z -j{cores}": (cores, f"rg -z -F -H --no-heading --no-ignore -N {{o}} -j{cores} -e {{p}} {{f}}", "rg"),
@@ -51,19 +55,24 @@ def tools(riftgrep, cores):
     }
 
 
-def command_for(template, workload, data):
+def command_for(template, workload, data, shown=False):
+    """The command, or None if it makes no sense. `shown` leaves out the names of the files."""
     folder, pattern, options, _ = WORKLOADS[workload]
     files = sorted(str(it.relative_to(data)) for it in (data / folder).rglob("*") if it.is_file())
     if folder == "mixed" and ("igzip" in template or "rapidgzip" in template):
         return None
-    return template.replace("{o}", options).replace("{p}", shlex.quote(pattern)).replace("{f}", " ".join(map(shlex.quote, files)))
+    if "xargs" in template and len(files) == 1:
+        return None
+    # Small enough for the processes to end at about the same time, and large enough for few of them.
+    share = max(1, len(files) // (8 * os.cpu_count()))
+    return template.replace("{n}", str(share)).replace("{o}", options).replace("{p}", shlex.quote(pattern)).replace("{f}", "FILES" if shown else " ".join(map(shlex.quote, files)))
 
 
 OUTPUT = f"/dev/shm/benchmark-output-{os.getpid()}"
 
 
 def script_of(command):
-    return ["bash", "-c", command if command.startswith("for ") else "exec " + command]
+    return ["bash", "-c", command if command.startswith(("for ", "printf ")) else "exec " + command]
 
 
 def once(command, data):
@@ -141,7 +150,7 @@ def main():
             walls = [it[0] for it in samples]
             middle = statistics.median(walls)
             entry["tools"][name] = {
-                "threads": available[name][0], "command": commands[name] if len(commands[name]) < 400 else commands[name][:200] + " ...",
+                "threads": available[name][0], "command": command_for(available[name][1], workload, options.data, shown=True),
                 "status": samples[0][2], "wall": walls, "median": middle, "least": min(walls),
                 "mad": statistics.median(abs(it - middle) for it in walls), "cpu": statistics.median(it[1] for it in samples),
                 "largest_process_kib": largest_process(commands[name], options.data), "contents_mb_per_s": entry["contents"] / 1e6 / middle}

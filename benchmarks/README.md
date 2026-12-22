@@ -19,6 +19,7 @@ workloads.
 - **Whole commands**, from the start of a process to its end, as someone at a terminal would wait for them.
 - **Every tool with the same options in effect**: fixed strings, file names in the output, no line numbers but where the workload is about
   them. The exact commands are in the raw data.
+- **Parallel pipelines too.** For several files, `zgrep` and `igzip | grep` also run under `xargs -P`, as someone in a hurry would do it.
 - **Equal output first.** A tool whose lines differ from what most print isn't timed, and the report says so.
 - **Output goes to a file in memory**, and not to `/dev/null`. GNU grep and ugrep notice that one and stop at the first match.
 - The order of the tools is random in each round, so that a slow phase of the machine hits all alike.
