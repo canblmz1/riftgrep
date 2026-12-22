@@ -52,19 +52,21 @@ def convert(text):
         name for name in m[1].split(", ") if name != "Drop") + ")]", text)
     text = text.replace("use core::slice::chunk_at_mut;", """
 fn chunk_at_mut<const N: usize>(s: &mut [u8], at: usize) -> &mut [u8; N] { (&mut s[at..at + N]).try_into().unwrap() }""")
-    text = text.replace("std::os::unix::ffi", "crate::unix")
+    text = text.replace("std::os::unix::ffi", "crate::unix").replace("std::os::unix::fs", "crate::unix")
     return text.replace("use std::lang::rust::native::thread;", "use std::thread;")
 
 # Lets the tests run on Windows too. There, only paths in UTF-8 work.
 UNIX = """
 #[cfg(unix)]
-mod unix { pub use std::os::unix::ffi::*; }
+mod unix { pub use std::os::unix::{ffi::*, fs::*}; }
 #[cfg(windows)]
 mod unix {
     use std::ffi::{OsStr, OsString};
     pub trait OsStrExt { fn from_bytes(bytes: &[u8]) -> &Self; }
     impl OsStrExt for OsStr { fn from_bytes(bytes: &[u8]) -> &OsStr { OsStr::new(std::str::from_utf8(bytes).unwrap()) } }
     pub trait OsStringExt { fn into_vec(self) -> Vec<u8>; }
+    pub trait MetadataExt { fn dev(&self) -> u64 { 0 } fn ino(&self) -> u64 { 0 } }
+    impl MetadataExt for std::fs::Metadata {}
     impl OsStringExt for OsString { fn into_vec(self) -> Vec<u8> { self.into_string().unwrap().into_bytes() } }
 }
 """
@@ -78,7 +80,7 @@ def main():
     out = pathlib.Path(sys.argv[1])
     names = [name for name, (folder, _) in CRATES.items() if (ROOT / folder / "src").exists()]
     write(out / "Cargo.toml", "[workspace]\nresolver = \"2\"\nmembers = [" + ", ".join(f'"{n}"' for n in [*names, "kernels"]) +
-          "]\n[profile.release]\ndebug = 1\n[profile.checked]\ninherits = \"release\"\noverflow-checks = true\ndebug-assertions = true\n")
+          "]\n[profile.release]\ndebug = 1\npanic = \"abort\"\n[profile.checked]\ninherits = \"release\"\noverflow-checks = true\ndebug-assertions = true\n")
     for name in names:
         folder, needs = CRATES[name]
         write(out / name / "Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\n' +

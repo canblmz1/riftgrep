@@ -1,0 +1,54 @@
+# Decisions
+
+Each has a reason, so that it can be revisited when the reason no longer holds.
+
+## 1. Build the compiler from source, on GitHub's runners
+
+Upstream publishes no binaries, and we don't run compilers that others built. A bootstrap needs more memory than the
+development machine has free, so it runs in `.github/workflows/toolchain.yml`, in several jobs because one may take at most
+six hours. `toolchain/bootstrap.sh` calls upstream's own functions in upstream's order.
+
+## 2. Reuse the decoder of Rattle's zlib example, and make it stream
+
+Its tables and inner loops are fast and well tested, and its license is ours. It decodes a whole stream into one buffer, though, which
+for a search tool means memory as large as the largest file. `inflate/src/stream.rt` is new and keeps the place between
+calls. `symbols.rt` was changed so that each loop stops between symbols. The contracts of the changed functions
+were dropped rather than left there untrue.
+
+*Rejected:* writing a decoder from nothing. It would have taken longer and been slower, with nothing gained.
+
+## 3. Plain Rattle for kernels, the Rust dialect for the rest
+
+Plain Rattle has no run-time checks, so all of it should be proved or at least fuzzed. The less there is of it, the better.
+The command line has checked arithmetic and indices instead.
+
+## 4. Recognize gzip by contents, never by name
+
+Rotated logs are often misnamed, and standard input has no name. Two bytes decide. A plain text that starts with `1f 8b`
+isn't realistic.
+
+## 5. Refuse regular expressions instead of guessing
+
+A pattern like `a.*b` without `-F` is an error with status 2. Searching for the literal text would silently give wrong results
+to anyone used to grep.
+
+## 6. Deterministic output, always
+
+ripgrep prints files in the order in which threads finish, unless it is asked to sort, and then it uses one thread. Here a small queue
+gives the same order for any number of threads, and the measurements show no cost worth an option.
+
+## 7. Fold the CRC with a sparse multiple of whole bytes
+
+There is no carry-less multiplication in Rattle. Of the alternatives, tables of 16 bytes reached 2.4 to 2.7 GB/s and the folding
+5.1 to 10.5 GB/s on the development machine. The multiple was chosen for having no shifts and a least distance of 140 bytes, so
+that four vectors can be folded at once.
+
+## 8. Skip header fields as they arrive
+
+The first version kept a header until it was complete, so an endless file name in a header took endless memory. Found in review
+before any release. The header is now parsed field by field, and its checksum is verified on the way.
+
+## 9. rustc as a second compiler for tests
+
+Found bugs count more than purity: the same sources under rustc, with overflow checks, found a stale position between
+members on the first fuzzing run. Results of that build are never published as RiftGrep's.

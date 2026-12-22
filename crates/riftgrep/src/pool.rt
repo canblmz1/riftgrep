@@ -3,34 +3,56 @@
 
 //! Searches files on several threads, with their output in order.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex};
 use scan::Needle;
 use crate::options::{Mode, Options};
 use crate::output;
 use crate::reader::Buffers;
 use crate::search::{self, Outcome};
+use crate::walk::{self, Source, Walk};
 
 /// A file's output is written in parts of about this size.
-const LONG: usize = 1 << 16;
+pub const LONG: usize = 1 << 16;
+
+/// A file whose turn hasn't come yet waits for it once it has this much output.
+const MOST_EARLY: usize = 1 << 20;
 
 /// How much output of files that aren't next may wait, for all threads together.
 const MOST_WAITING: usize = 1 << 24;
+
+/// What all files have together.
+#[derive(Clone, Copy)]
+pub struct Totals {
+    pub searches: u64,
+    pub searches_with_match: u64,
+    pub lines: u64,
+    pub matches: u64,
+    pub bytes: u64,
+    pub failed: bool,
+}
+
+struct Files {
+    walk: Walk,
+    /// The first files, the next one last. They are found early to know how many threads to start.
+    ready: Vec<Source>,
+    /// How many were given to threads.
+    given: usize,
+}
 
 struct Queue {
     /// The file whose output is next.
     turn: usize,
     /// The output of later files that were searched.
-    done: Vec<Option<Vec<u8>>>,
+    done: BTreeMap<usize, Vec<u8>>,
     waiting: usize,
 }
 
 struct Shared {
-    next: AtomicUsize,
-    matched: AtomicBool,
-    failed: AtomicBool,
+    files: Mutex<Files>,
     queue: Mutex<Queue>,
     moved: Condvar,
+    totals: Mutex<Totals>,
 }
 
 /// The output of one file.
@@ -46,6 +68,10 @@ impl Output<'_> {
         &mut self.buffer
     }
 
+    pub fn put(&mut self, text: &str) {
+        self.buffer.extend_from_slice(text.as_bytes());
+    }
+
     /// Writes a long output early. If other files come first, it waits for them, so that memory stays bounded.
     pub fn flush_if_long(&mut self) {
         if self.buffer.len() < LONG {
@@ -53,7 +79,7 @@ impl Output<'_> {
         }
         if !self.has_turn {
             let mut queue = self.shared.queue.lock().unwrap();
-            if queue.turn != self.index && self.buffer.len() < MOST_WAITING / 16 {
+            if queue.turn != self.index && self.buffer.len() < MOST_EARLY {
                 return;
             }
             while queue.turn != self.index {
@@ -72,7 +98,7 @@ impl Output<'_> {
         if queue.turn != self.index {
             if queue.waiting + self.buffer.len() <= MOST_WAITING {
                 queue.waiting += self.buffer.len();
-                queue.done[self.index] = Some(std::mem::take(&mut self.buffer));
+                queue.done.insert(self.index, std::mem::take(&mut self.buffer));
                 return Vec::new();
             }
             while queue.turn != self.index {
@@ -80,19 +106,19 @@ impl Output<'_> {
             }
         }
         // Everything that is ready goes out in one write.
-        let mut turn = queue.turn + 1;
-        while turn < queue.done.len() {
-            let Some(more) = queue.done[turn].take() else { break };
+        queue.turn += 1;
+        loop {
+            let turn = queue.turn;
+            let Some(more) = queue.done.remove(&turn) else { break };
             queue.waiting -= more.len();
             self.buffer.extend_from_slice(&more);
             if self.buffer.len() >= LONG {
                 output::write(&self.buffer);
                 self.buffer.clear();
             }
-            turn += 1;
+            queue.turn += 1;
         }
         output::write(&self.buffer);
-        queue.turn = turn;
         drop(queue);
         self.shared.moved.notify_all();
         self.buffer.clear();
@@ -100,58 +126,76 @@ impl Output<'_> {
     }
 }
 
-fn work(options: &Options, needles: &[Needle], names_files: bool, files: &[Vec<u8>], shared: &Shared) {
-    let mut buffers = Buffers::new();
+fn work(options: &Options, needles: &[Needle], names_files: bool, shared: &Shared) {
+    let mut buffers = Buffers::new(options);
     let mut spare = Vec::new();
     loop {
-        // With -q, one match is all that matters.
-        if options.is_quiet && shared.matched.load(Ordering::Relaxed) {
-            return;
-        }
-        let index = shared.next.fetch_add(1, Ordering::Relaxed);
-        if index >= files.len() {
-            return;
-        }
+        let (source, index) = {
+            let mut files = shared.files.lock().unwrap();
+            let source = match files.ready.pop() {
+                Some(source) => source,
+                None => match files.walk.next(options) {
+                    Some(source) => source,
+                    None => return,
+                },
+            };
+            files.given += 1;
+            (source, files.given - 1)
+        };
         let mut output = Output { shared, index, has_turn: false, buffer: std::mem::take(&mut spare) };
-        let outcome = search::search(&files[index], options, needles, names_files, &mut buffers, &mut output);
-        if outcome.matched {
-            shared.matched.store(true, Ordering::Relaxed);
+        let Outcome { lines, matches, bytes, failed } =
+            search::search(&source, options, needles, names_files, &mut buffers, &mut output);
+        if options.is_quiet && lines > 0 {
+            // One match is all that matters, whatever the other threads do.
+            std::process::exit(crate::MATCHED);
         }
-        if outcome.failed {
-            shared.failed.store(true, Ordering::Relaxed);
+        {
+            let mut totals = shared.totals.lock().unwrap();
+            totals.searches += 1;
+            totals.searches_with_match += (lines > 0) as u64;
+            totals.lines += lines;
+            totals.matches += matches;
+            totals.bytes += bytes;
+            totals.failed |= failed;
         }
         spare = output.finish();
     }
 }
 
-pub fn search_all(options: &Options, files: &[Vec<u8>]) -> Outcome {
-    // A directory names its files even if it has only one.
-    let is_one = files.len() < 2 && options.paths.len() < 2 && files.first() == options.paths.first().or(files.first());
-    let names_files = options.names_files.unwrap_or(!is_one || matches!(options.mode, Mode::Json));
+pub fn search_all(options: &Options) -> Totals {
+    let names_files = options.names_files.unwrap_or_else(|| walk::is_many(options)) || options.mode == Mode::Json;
     let needles: Vec<Needle> =
         options.patterns.iter().map(|pattern| Needle::new(pattern, options.ignores_case)).collect();
-    let shared = Shared {
-        next: AtomicUsize::new(0),
-        matched: AtomicBool::new(false),
-        failed: AtomicBool::new(false),
-        queue: Mutex::new(Queue { turn: 0, done: vec![None; files.len()], waiting: 0 }),
-        moved: Condvar::new(),
-    };
     let wanted = if options.threads > 0 {
         options.threads
     } else {
         std::thread::available_parallelism().map(|count| count.get()).unwrap_or(1)
     };
-    let threads = wanted.min(files.len());
+    let mut walk = Walk::new(options);
+    let mut ready = Vec::new();
+    while ready.len() < wanted {
+        let Some(source) = walk.next(options) else { break };
+        ready.push(source);
+    }
+    ready.reverse();
+    let threads = ready.len();
+    let shared = Shared {
+        files: Mutex::new(Files { walk, ready, given: 0 }),
+        queue: Mutex::new(Queue { turn: 0, done: BTreeMap::new(), waiting: 0 }),
+        moved: Condvar::new(),
+        totals: Mutex::new(Totals { searches: 0, searches_with_match: 0, lines: 0, matches: 0, bytes: 0, failed: false }),
+    };
     if threads <= 1 {
-        work(options, &needles, names_files, files, &shared);
+        work(options, &needles, names_files, &shared);
     } else {
         std::thread::scope(|scope| {
             for _ in 1..threads {
-                scope.spawn(|| work(options, &needles, names_files, files, &shared));
+                scope.spawn(|| work(options, &needles, names_files, &shared));
             }
-            work(options, &needles, names_files, files, &shared);
+            work(options, &needles, names_files, &shared);
         });
     }
-    Outcome { matched: shared.matched.load(Ordering::Relaxed), failed: shared.failed.load(Ordering::Relaxed) }
+    let mut totals = *shared.totals.lock().unwrap();
+    totals.failed |= shared.files.lock().unwrap().walk.failed;
+    totals
 }

@@ -42,13 +42,22 @@ impl Needle {
             folds.push(fold);
             i += 1;
         }
-        let (mut first, mut second) = (0, 0);
+        let mut first = 0;
         let mut i = 1;
         'rarest: while i < text.len() {
             if commonness(bytes[i]) < commonness(bytes[first]) {
-                second = first;
                 first = i;
-            } else if second == first || commonness(bytes[i]) < commonness(bytes[second]) {
+            }
+            i += 1;
+        }
+        // The other one should be another byte, or both would fail together. If there is none, the last place is
+        // best, since a run of one byte in the text may be too short.
+        let mut second = if text.len() > 0 { text.len() - 1 } else { 0 };
+        let mut i = 0;
+        'other: while i < text.len() {
+            if bytes[i] != bytes[first]
+                && (bytes[second] == bytes[first] || commonness(bytes[i]) < commonness(bytes[second]))
+            {
                 second = i;
             }
             i += 1;

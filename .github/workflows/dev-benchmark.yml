@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install the other tools
-        run: sudo apt-get update -q && sudo apt-get install -yq ripgrep ugrep isal
+        run: sudo apt-get update -q && sudo apt-get install -yq ripgrep ugrep isal time
       - name: Compile with rustc
         env: { RUSTC_BOOTSTRAP: 1, RUSTFLAGS: "-Ctarget-cpu=x86-64-v3" }
         run: python3 tools/as_rust.py /tmp/rs && cd /tmp/rs && cargo build --release

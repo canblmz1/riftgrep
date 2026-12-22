@@ -37,7 +37,7 @@ How to search:
       --help, --version
 
 The output is in the same order for any number of threads. The status is 0 if a line was selected,
-1 if none was, and 2 after an error.
+1 if none was, and 2 after an error. With -q, a selected line is all that counts.
 ";
 
 pub const VERSION: &str = "riftgrep 0.1.0\n";
@@ -124,6 +124,9 @@ fn takes_value(name: &str) -> bool {
 
 struct Parser {
     options: Options,
+    counts: bool,
+    lists: Option<Mode>,
+    is_json: bool,
     is_fixed: bool,
     shows: Option<&'static str>,
 }
@@ -136,10 +139,10 @@ impl Parser {
             "fixed-strings" => self.is_fixed = true,
             "ignore-case" => options.ignores_case = true,
             "invert-match" => options.is_inverted = true,
-            "count" => options.mode = Mode::Count,
-            "files-with-matches" => options.mode = Mode::WithMatches,
-            "files-without-match" => options.mode = Mode::WithoutMatch,
-            "json" => options.mode = Mode::Json,
+            "count" => self.counts = true,
+            "files-with-matches" => self.lists = Some(Mode::WithMatches),
+            "files-without-match" => self.lists = Some(Mode::WithoutMatch),
+            "json" => self.is_json = true,
             "quiet" => options.is_quiet = true,
             "line-number" => options.numbers_lines = true,
             "with-filename" => options.names_files = Some(true),
@@ -223,6 +226,9 @@ pub fn parse(words: Vec<Vec<u8>>) -> Result<Request, String> {
             most: None,
             threads: 0,
         },
+        counts: false,
+        lists: None,
+        is_json: false,
         is_fixed: false,
         shows: None,
     };
@@ -252,6 +258,16 @@ pub fn parse(words: Vec<Vec<u8>>) -> Result<Request, String> {
         }
     }
 
+    if parser.is_json && (parser.counts || parser.lists.is_some()) {
+        return Err("--json can't be used with -c, -l or -L".to_string());
+    }
+    // As for grep, names come before counts, and the last of -l and -L holds.
+    parser.options.mode = match parser.lists {
+        Some(mode) => mode,
+        None if parser.counts => Mode::Count,
+        None if parser.is_json => Mode::Json,
+        None => Mode::Lines,
+    };
     let is_fixed = parser.is_fixed;
     let mut options = parser.options;
     if options.patterns.is_empty() {

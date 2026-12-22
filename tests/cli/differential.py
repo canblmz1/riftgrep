@@ -58,13 +58,17 @@ def round_of(seed, folder, binary, with_zgrep):
         patterns = [b""]
     flags = [flag for flag in ["-i", "-v", "-n"] if rng.randrange(3) == 0]
     mode = rng.choice([None, None, "-c", "-l", "-L", "-q", "--json"])
-    if with_zgrep and mode in ("--json", "-L"):
+    if with_zgrep and mode == "--json":
         mode = None
     if mode:
         flags.append(mode)
-    if rng.randrange(6) == 0 and not with_zgrep:
+    if mode in ("-l", "-L") and rng.randrange(4) == 0:
+        flags.append("-c")
+    # What zgrep doesn't know, grep does, if no file is compressed.
+    other = "zgrep" if any(name.endswith(b".gz") for name in names) else "grep"
+    if rng.randrange(6) == 0 and (not with_zgrep or other == "grep"):
         flags.append("-Z")
-    most = rng.choice([0, 1, 2, 7]) if rng.randrange(6) == 0 and not with_zgrep else None
+    most = rng.choice([0, 1, 2, 7]) if rng.randrange(6) == 0 else None
     shows = rng.choice([None, None, True, False])
     words = [*flags]
     if most is not None:
@@ -82,13 +86,12 @@ def round_of(seed, folder, binary, with_zgrep):
     if run.returncode != status or not same(run.stdout, want, flags) or run.stderr:
         trouble = f"seed {seed}: {command}\n  status {run.returncode}, expected {status}\n  {run.stderr[:300]}\n  " \
                   f"{len(run.stdout)} bytes, expected {len(want)}\n  {run.stdout[:200]}\n  {want[:200]}"
-    # GNU grep stops before it reads any file when -v can't select a line, and so prints no count of 0.
-    is_shortcut = b"" in patterns and "-v" in flags
-    if with_zgrep and not trouble and not is_shortcut:
-        other = subprocess.run(["zgrep", "-F", "-a", *words, *paths], cwd=folder, capture_output=True,
+    if with_zgrep and not trouble:
+        name = other
+        other = subprocess.run([name, "-F", "-a", *words, *paths], cwd=folder, capture_output=True,
                                env={**os.environ, "LC_ALL": "C"})
         if (other.returncode, other.stdout) != (status, want):
-            trouble = f"seed {seed}: zgrep differs on {command}: {other.returncode} {other.stdout[:200]} {other.stderr[:200]}"
+            trouble = f"seed {seed}: {name} differs on {command}: {other.returncode} {other.stdout[:200]} {other.stderr[:200]}"
     if not trouble:
         for name in paths:
             (folder / name).unlink()

@@ -25,6 +25,8 @@ def main():
             "one": b"E", "header.gz": b"\x1f\x8b\x08", "method.gz": b"\x1f\x8b\x07" + packed[3:],
             "misnamed.txt": packed, "misnamed.gz": TEXT, "binary.gz": gzip.compress(b"ERROR one\n\0\nERROR two\n"),
             "invalid.gz": packed[:10] + b"\xff" * 50, "zlib.gz": zlib.compress(TEXT),
+            "binary-start": b"\0" + b"a" * 262142 + b"\nERROR\n", "binary-line": b"b\n" * 200_000 + b"an ERROR\n\0 ERROR\nERROR\n",
+            "binary-late": b"b\n" * 200_000 + b"\0\nan ERROR\n",
             "crlf": b"an ERROR\r\nok\r\n", "utf8": "ğüş İstanbul ERROR 🙂\n".encode(), "latin": b"caf\xe9 ERROR\n",
             "long.gz": gzip.compress(b"x" * 3_000_000 + b"ERROR" + b"y" * 2_000_000 + b"\nshort ERROR\n"),
             "name.gz": b"\x1f\x8b\x08\x08" + bytes(6) + b"n" * 300_000 + b"\0" + packed[10:],
@@ -49,6 +51,10 @@ def main():
         three = b"one ERROR here\nfour ERROR ERROR\n"
         for path in ["a.gz", "plain.log", "misnamed.txt", "misnamed.gz", "zeros.gz", "name.gz", "header-crc.gz"]:
             check(f"ERROR|{path}", three)
+        check("ERROR|-", three, stdin=packed)
+        check("-n|x|-|-", b"".join(b"(standard input):%d:x\n" % i for i in range(1, 70_001)), stdin=b"x\n" * 70_000)
+        check("-c|x|-|-", b"(standard input):3\n(standard input):0\n", stdin=b"x\n" * 3)
+        check("ERROR|", b"", 2, b"No such file") if os.name != "nt" else None
         check("ERROR|-|a.gz", b"(standard input):has ERROR\na.gz:one ERROR here\na.gz:four ERROR ERROR\n", stdin=b"has ERROR")
         check("ERROR", three, stdin=packed)
         check("ERROR", three, stdin=TEXT)
@@ -70,7 +76,7 @@ def main():
         check("ERROR|zlib.gz", b"", 1)
         check("ERROR|missing|one", b"", 2, b"missing: ")
         check("-s|ERROR|missing|a.gz", b"a.gz:one ERROR here\na.gz:four ERROR ERROR\n", 2)
-        check("-q|ERROR|missing|a.gz", b"", 0, b"missing")
+        check("-j1|-q|ERROR|missing|a.gz", b"", 0, b"missing")
         check("ERROR|empty|empty.gz|one", b"", 1)
         check("-c|E|empty|empty.gz|one", b"empty:0\nempty.gz:0\none:1\n")
 
@@ -78,7 +84,11 @@ def main():
         check("ERROR|crlf", b"an ERROR\r\n")
         check("İstanbul|utf8", files["utf8"])
         check("ERROR|latin", files["latin"])
-        check("ERROR|binary.gz", b"riftgrep: binary.gz: binary file matches\n")
+        check("ERROR|binary.gz", b"", 0, b"riftgrep: binary.gz: binary file matches\n")
+        check("ERROR|binary-start", b"", 0, b"binary-start: binary file matches")
+        check("ERROR|binary-line", b"an ERROR\n", 0, b"binary-line: binary file matches")
+        check("ERROR|binary-late", b"an ERROR\n")
+        check("-l|ERROR|binary.gz", b"binary.gz\n")
         check("-a|ERROR|binary.gz", b"ERROR one\nERROR two\n")
         check("-c|ERROR|binary.gz", b"2\n")
         check("-c|ERROR|long.gz", b"2\n")
@@ -93,6 +103,10 @@ def main():
         check("-l|ERROR|tree/", b"".join(it + b"\n" for it in tree))
         check("-lZ|ERROR|tree", b"".join(it + b"\0" for it in tree))
         check("-L|ERROR|tree", b"tree/c/none.gz\n")
+        check("-L|ERROR|tree/c", b"tree/c/none.gz\n", 1)
+        check("-L|ERROR|a.gz", b"")
+        check("-qL|ERROR|tree/c", b"", 1)
+        check("-lc|ERROR|a.gz", b"a.gz\n")
         check("-rh|two|tree/b", b"two\n")
         check("two|tree/b", b"tree/b/deep.gz:two\n")
         for threads in [1, 2, 7, 64]:
@@ -103,6 +117,9 @@ def main():
         check("-vn|ERROR|a.gz", b"2:two\n3:three error\n")
         check("-m1|ERROR|a.gz", b"one ERROR here\n")
         check("-m|0|ERROR|a.gz", b"", 1)
+        check("-m|0|-c|ERROR|a.gz", b"", 1)
+        check("-vc||a.gz", b"", 1)
+        check("--json|-c|x|a.gz", b"", 2, b"can't be used with")
         check("--max-count=1|--count|ERROR|a.gz", b"1\n")
         check("-e|two|-e|three|a.gz", b"two\nthree error\n")
         check("two\nthree|a.gz", b"two\nthree error\n")
@@ -119,10 +136,37 @@ def main():
         check("--help", None, test=lambda it: it.startswith(b"Usage: riftgrep"))
         check("--version", None, test=lambda it: it.startswith(b"riftgrep "))
         check("--json|ERROR|latin", None, test=lambda it: [json.loads(line)["type"] for line in it.splitlines()] ==
-              ["begin", "match", "end"] and json.loads(it.splitlines()[1])["data"]["lines"] == {"bytes": "Y2Fm6SBFUlJPUgo="})
+              ["begin", "match", "end", "summary"] and json.loads(it.splitlines()[1])["data"]["lines"] == {"bytes": "Y2Fm6SBFUlJPUgo="})
+
+        # What a stream has so far is searched before the rest comes.
+        global checks, failures
+        for contents in (b"an ERROR\n", gzip.compress(b"an ERROR\n" * 3000)):
+            for words in (["-q"], ["-l"], ["-m1"]):
+                checks += 1
+                run = subprocess.Popen([binary, *words, "ERROR"], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                run.stdin.write(contents); run.stdin.flush()
+                try:
+                    good = run.wait(10) == 0
+                except subprocess.TimeoutExpired:
+                    run.kill(); good = False
+                run.stdout.close()
+                try:
+                    run.stdin.close()
+                except OSError:
+                    pass
+                if not good:
+                    failures += 1
+                    print(f"FAILED: {words} waits for the end of a stream")
+        if os.name != "nt":
+            checks += 1
+            (folder / "log").write_bytes(b"x\n" * 200_000)
+            with open(folder / "log", "ab") as out:
+                run = subprocess.run([binary, "x", "log"], cwd=folder, stdout=out, stderr=subprocess.PIPE, timeout=10)
+            if run.returncode != 2 or b"also the output" not in run.stderr or (folder / "log").stat().st_size != 400_000:
+                failures += 1
+                print(f"FAILED: input is the output: {run.returncode} {run.stderr[:200]}")
 
         # A reader that stops early ends it, without a message.
-        global checks, failures
         checks += 1
         (folder / "big").write_bytes(big * 8)
         run = subprocess.Popen([binary, "ERROR", "big"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

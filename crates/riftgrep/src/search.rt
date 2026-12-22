@@ -5,109 +5,74 @@
 
 use scan::{Needle, count_newlines, line_end, line_start};
 use crate::json;
+use crate::needles::Needles;
 use crate::options::{Mode, Options};
 use crate::output::complain;
-use crate::pool::Output;
+use crate::pool::{LONG, Output};
 use crate::reader::{Buffers, Reader};
-use crate::walk;
+use crate::walk::Source;
 
-/// The patterns, with where each one is next.
-struct Needles<'a> {
-    needles: &'a [Needle],
-    /// For each, a place at or after which it was looked for, and where it is, if it is there.
-    next: Vec<Option<(usize, Option<usize>)>>,
-}
-
-impl<'a> Needles<'a> {
-    fn new(needles: &'a [Needle]) -> Needles<'a> {
-        Needles { needles, next: vec![None; needles.len()] }
-    }
-
-    /// The first place from `at` on where one of them is. The places are of one text, and only go up.
-    fn find(&mut self, text: &[u8], at: usize, to: usize) -> Option<usize> {
-        if self.needles.len() == 1 {
-            return self.needles[0].find(text, at, to);
-        }
-        let mut first = None;
-        for (needle, next) in self.needles.iter().zip(self.next.iter_mut()) {
-            let place = match *next {
-                Some((_, None)) => None,
-                Some((_, Some(place))) if place >= at => Some(place),
-                _ => {
-                    let place = needle.find(text, at, to);
-                    *next = Some((at, place));
-                    place
-                }
-            };
-            first = match (first, place) {
-                (Some(a), Some(b)) => Some(if b < a { b } else { a }),
-                (a, b) => a.or(b),
-            };
-        }
-        first
-    }
-
-    /// Another text follows.
-    fn forget(&mut self) {
-        for next in self.next.iter_mut() {
-            *next = None;
-        }
-    }
-}
+/// A file is binary if it has a zero byte among so many of its first ones, or in a line that would be printed.
+const BINARY_START: u64 = 1 << 16;
 
 /// What was found in a file so far.
 struct Search<'a> {
     options: &'a Options,
-    needles: &'a [Needle],
-    path: &'a [u8],
+    /// For the places of matches in a line.
+    inner: Needles<'a>,
+    source: &'a Source,
     names_file: bool,
     selected: u64,
-    occurrences: u64,
+    matches: u64,
     /// The number of the line that starts at `counted`.
     line: u64,
     counted: usize,
     /// Where the window starts in the contents.
     offset: u64,
-    /// Finds the zero bytes that tell binary files. There is none before `checked` unless `is_binary`.
+    /// Finds zero bytes. There is none from the last printed line to `clean`.
     zero: Needle,
-    checked: usize,
+    clean: usize,
     is_binary: bool,
 }
 
 pub struct Outcome {
-    pub matched: bool,
+    /// How many lines were selected.
+    pub lines: u64,
+    pub matches: u64,
+    pub bytes: u64,
     pub failed: bool,
 }
 
 pub fn search(
-    path: &[u8],
+    source: &Source,
     options: &Options,
     needles: &[Needle],
     names_file: bool,
     buffers: &mut Buffers,
     output: &mut Output<'_>,
 ) -> Outcome {
-    let mut reader = match Reader::open(path, buffers) {
+    let name = || String::from_utf8_lossy(source.name()).into_owned();
+    let mut reader = match Reader::open(source, buffers) {
         Ok(reader) => reader,
         Err(error) => {
             if !options.is_silent {
-                complain(&format!("{}: {error}", walk::name(path)));
+                complain(&format!("{}: {error}", name()));
             }
-            return Outcome { matched: false, failed: true };
+            return Outcome { lines: 0, matches: 0, bytes: 0, failed: true };
         }
     };
     let mut search = Search {
         options,
-        needles,
-        path,
+        inner: Needles::new(needles),
+        source,
         names_file,
         selected: 0,
-        occurrences: 0,
+        matches: 0,
         line: 1,
         counted: 0,
         offset: 0,
         zero: Needle::new(&[0], false),
-        checked: 0,
+        clean: 0,
         is_binary: false,
     };
     let mut places = Needles::new(needles);
@@ -121,6 +86,7 @@ pub fn search(
         search.window_moved(dropped);
         places.forget();
         let text = reader.text();
+        search.look_for_binary(text, at);
         // A line that isn't whole waits for the rest.
         let to = if reader.is_over { text.len() } else { line_start(text, at, text.len()) };
         wants_more = search.part(text, at, to, &mut places, output);
@@ -130,27 +96,26 @@ pub fn search(
         at = to;
     }
 
-    search.finish(output);
+    let bytes = search.offset + at as u64;
+    search.finish(bytes, output);
+    if search.is_binary && search.selected > 0 {
+        complain(&format!("{}: binary file matches", name()));
+    }
     if !options.is_silent {
         if let Some(problem) = &reader.problem {
-            complain(&format!("{}: {problem}", walk::name(path)));
+            complain(&format!("{}: {problem}", name()));
         } else if let Some(note) = reader.note {
-            complain(&format!("{}: {note}", walk::name(path)));
+            complain(&format!("{}: {note}", name()));
         }
     }
-    Outcome { matched: search.is_matched(), failed: reader.problem.is_some() }
+    Outcome { lines: search.selected, matches: search.matches, bytes, failed: reader.problem.is_some() }
 }
 
 impl Search<'_> {
-    fn is_matched(&self) -> bool {
-        // As for grep, -L succeeds when it lists a file.
-        if self.options.mode == Mode::WithoutMatch { self.selected == 0 } else { self.selected > 0 }
-    }
-
     fn window_moved(&mut self, dropped: usize) {
         self.offset += dropped as u64;
         self.counted = self.counted.saturating_sub(dropped);
-        self.checked = self.checked.saturating_sub(dropped);
+        self.clean = self.clean.saturating_sub(dropped);
     }
 
     fn count_to(&mut self, text: &[u8], to: usize) {
@@ -160,10 +125,34 @@ impl Search<'_> {
         }
     }
 
+    fn tells_binary(&self) -> bool {
+        self.options.mode == Mode::Lines && !self.options.is_quiet && !self.options.is_text
+    }
+
+    /// Looks for a zero byte in what is new of the file's start.
+    fn look_for_binary(&mut self, text: &[u8], from: usize) {
+        if self.offset < BINARY_START && self.tells_binary() {
+            let to = text.len().min((BINARY_START - self.offset) as usize);
+            if from < to && self.zero.find(text, from, to).is_some() {
+                self.is_binary = true;
+            }
+        }
+    }
+
+    /// Whether a line that is to be printed has a zero byte.
+    fn has_zero(&mut self, text: &[u8], start: usize, end: usize, to: usize) -> bool {
+        if end <= self.clean {
+            return false;
+        }
+        // Most texts have none, so one search answers for all lines up to `to`.
+        self.clean = self.zero.find(text, start, to).unwrap_or(to);
+        self.clean < end
+    }
+
     /// Searches the lines of `text[at..to]`, and says whether to go on after them.
     fn part(&mut self, text: &[u8], mut at: usize, to: usize, places: &mut Needles<'_>, output: &mut Output<'_>) -> bool {
         while at < to {
-            let place = places.find(text, at, to);
+            let place = places.find(text, at, to).map(|(place, _)| place);
             if self.options.is_inverted {
                 // The lines up to the one with the match are selected.
                 let stop = match place {
@@ -204,86 +193,77 @@ impl Search<'_> {
             return false;
         }
         if self.prints_lines() {
-            if options.mode == Mode::Lines && !options.is_text && self.checked < to {
-                self.is_binary = self.zero.find(text, self.checked, to).is_some();
-                self.checked = to;
-                if self.is_binary {
-                    // A message takes the place of the lines.
-                    return false;
-                }
+            if self.is_binary || self.tells_binary() && self.has_zero(text, start, end, to) {
+                // A message takes the place of the lines.
+                self.is_binary = true;
+                return false;
             }
             if options.numbers_lines || options.mode == Mode::Json {
                 self.count_to(text, start);
             }
-            let line = &text[start..end];
             if options.mode == Mode::Json {
                 if self.selected == 1 {
-                    json::begin(output.buffer(), self.path);
+                    json::begin(output, self.source);
                 }
-                let has_newline = end < to;
-                let offset = self.offset + start as u64;
-                let needles = if options.is_inverted { &[] } else { self.needles };
-                self.occurrences +=
-                    json::line(output.buffer(), self.path, line, has_newline, self.line, offset, needles);
+                let whole = &text[start..if end < to { end + 1 } else { end }];
+                let needles = if options.is_inverted { None } else { Some(&mut self.inner) };
+                self.matches +=
+                    json::line(output, self.source, whole, self.line, self.offset + start as u64, needles);
             } else {
+                self.put_name(output, b':');
                 let buffer = output.buffer();
-                if self.names_file {
-                    put_name(buffer, self.path, if options.ends_names_with_zero { 0 } else { b':' });
-                }
                 if options.numbers_lines {
                     put_number(buffer, self.line);
                     buffer.push(b':');
                 }
-                buffer.extend_from_slice(line);
-                buffer.push(b'\n');
+                let line = &text[start..end];
+                if line.len() < LONG {
+                    buffer.extend_from_slice(line);
+                } else {
+                    for part in line.chunks(LONG) {
+                        output.buffer().extend_from_slice(part);
+                        output.flush_if_long();
+                    }
+                }
+                output.buffer().push(b'\n');
             }
             output.flush_if_long();
         }
         options.most != Some(self.selected)
     }
 
-    fn finish(&mut self, output: &mut Output<'_>) {
-        let options = self.options;
-        if options.is_quiet {
+    /// Writes the file's name if it is wanted, and what comes after it.
+    fn put_name(&self, output: &mut Output<'_>, after: u8) {
+        if self.names_file {
+            output.buffer().extend_from_slice(self.source.name());
+            output.buffer().push(if self.options.ends_names_with_zero { 0 } else { after });
+        }
+    }
+
+    fn finish(&mut self, bytes: u64, output: &mut Output<'_>) {
+        if self.options.is_quiet {
             return;
         }
-        let buffer = output.buffer();
-        match options.mode {
-            Mode::Lines => {
-                if self.is_binary {
-                    buffer.extend_from_slice(b"riftgrep: ");
-                    put_path(buffer, self.path);
-                    buffer.extend_from_slice(b": binary file matches\n");
-                }
-            }
+        match self.options.mode {
+            Mode::Lines => {}
             Mode::Count => {
-                if self.names_file {
-                    put_name(buffer, self.path, if options.ends_names_with_zero { 0 } else { b':' });
-                }
-                put_number(buffer, self.selected);
-                buffer.push(b'\n');
+                self.put_name(output, b':');
+                put_number(output.buffer(), self.selected);
+                output.buffer().push(b'\n');
             }
             Mode::WithMatches | Mode::WithoutMatch => {
-                if (self.selected > 0) == (options.mode == Mode::WithMatches) {
-                    put_name(buffer, self.path, if options.ends_names_with_zero { 0 } else { b'\n' });
+                if (self.selected > 0) == (self.options.mode == Mode::WithMatches) {
+                    self.names_file = true;
+                    self.put_name(output, b'\n');
                 }
             }
             Mode::Json => {
                 if self.selected > 0 {
-                    json::end(buffer, self.path, self.selected, self.occurrences);
+                    json::end(output, self.source, self.selected, self.matches, bytes);
                 }
             }
         }
     }
-}
-
-fn put_path(buffer: &mut Vec<u8>, path: &[u8]) {
-    buffer.extend_from_slice(if path.is_empty() { b"(standard input)" } else { path });
-}
-
-fn put_name(buffer: &mut Vec<u8>, path: &[u8], after: u8) {
-    put_path(buffer, path);
-    buffer.push(after);
 }
 
 pub fn put_number(buffer: &mut Vec<u8>, number: u64) {

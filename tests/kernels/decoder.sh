@@ -12,7 +12,7 @@ cd "$folder"
 mapfile -t good < <(cut -d' ' -f4 expected.txt)
 compare() { "$kernels" gunzip "$1" "$2" "${good[@]}" | LC_ALL=C sort | diff - <(LC_ALL=C sort expected.txt) && echo "input $1, window $2: ok"; }
 pids=()
-for sizes in "131072 163840" "1500 33200" "300 40000" "9999999 300000"; do compare $sizes & pids+=($!); done
+for sizes in "131072 163840" "1500 33200" "7 40000" "1 33090" "9999999 300000"; do compare $sizes & pids+=($!); done
 for pid in "${pids[@]}"; do wait "$pid"; done
 pids=()
 for file in headers.gz members.gz padded.gz one.gz; do "$kernels" mutate "$seed" "${ROUNDS:-20000}" "$file" & pids+=($!); done

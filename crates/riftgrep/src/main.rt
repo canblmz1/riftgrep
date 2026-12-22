@@ -9,6 +9,7 @@
 #![dialect(Rust)]
 
 mod json;
+mod needles;
 mod options;
 mod output;
 mod pool;
@@ -16,7 +17,7 @@ mod reader;
 mod search;
 mod walk;
 
-use crate::options::{Options, Request};
+use crate::options::{Mode, Options, Request};
 
 pub const MATCHED: i32 = 0;
 pub const NOT_MATCHED: i32 = 1;
@@ -39,13 +40,18 @@ fn main() {
 }
 
 fn run(options: &Options) -> i32 {
-    let found = walk::files(options);
-    let outcome = pool::search_all(options, &found.files);
-    if outcome.matched && options.is_quiet {
-        MATCHED
-    } else if outcome.failed || found.failed {
+    // As for grep, nothing is read or counted if no line can be selected.
+    let selects_none = options.most == Some(0) || options.is_inverted && options.patterns.iter().any(|it| it.is_empty());
+    if selects_none && !matches!(options.mode, Mode::WithoutMatch | Mode::Json) {
+        return NOT_MATCHED;
+    }
+    let totals = pool::search_all(options);
+    if options.mode == Mode::Json {
+        output::write(&json::summary(&totals));
+    }
+    if totals.failed {
         FAILED
-    } else if outcome.matched {
+    } else if totals.searches_with_match > 0 {
         MATCHED
     } else {
         NOT_MATCHED

@@ -4,7 +4,11 @@
 
 Times whole commands, from the start of a process to its end. Each workload first has every tool's output compared
 (see verify_outputs.py), and one that differs isn't timed. Then all tools run in turn, in a new random order in each
-round, so that a slow phase of the machine hits all of them. Output goes to /dev/null, but for a pipeline's inner pipe.
+round, so that a slow phase of the machine hits all of them.
+
+Output goes to a file in memory (/dev/shm), and not to /dev/null: GNU grep and ugrep recognize that, and stop at the first
+match, which would make them look very fast. Memory is measured in runs of its own, under GNU time, since a process that Python
+starts begins its life with Python's memory on its account.
 """
 import argparse, json, os, pathlib, platform, random, shlex, shutil, statistics, subprocess, sys, time
 
@@ -54,15 +58,32 @@ def command_for(template, workload, data):
     return template.replace("{o}", options).replace("{p}", shlex.quote(pattern)).replace("{f}", " ".join(map(shlex.quote, files)))
 
 
+OUTPUT = f"/dev/shm/benchmark-output-{os.getpid()}"
+
+
+def script_of(command):
+    return ["bash", "-c", command if command.startswith("for ") else "exec " + command]
+
+
 def once(command, data):
-    """Seconds, seconds of all its processors, and KiB of its largest process."""
-    script = ["bash", "-c", command if command.startswith("for ") else "exec " + command]
-    start = time.perf_counter()
-    child = subprocess.Popen(script, cwd=data, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    _, status, usage = os.wait4(child.pid, 0)
-    seconds = time.perf_counter() - start
+    """Seconds, seconds of all its processors, and its status."""
+    with open(OUTPUT, "wb") as output:
+        start = time.perf_counter()
+        child = subprocess.Popen(script_of(command), cwd=data, stdout=output, stderr=subprocess.DEVNULL)
+        _, status, usage = os.wait4(child.pid, 0)
+        seconds = time.perf_counter() - start
     child.returncode = os.waitstatus_to_exitcode(status)
-    return seconds, usage.ru_utime + usage.ru_stime, usage.ru_maxrss, child.returncode
+    return seconds, usage.ru_utime + usage.ru_stime, child.returncode
+
+
+def largest_process(command, data):
+    """KiB of its largest process, the most of three runs."""
+    most = 0
+    for _ in range(3):
+        with open(OUTPUT, "wb") as output:
+            subprocess.run(["/usr/bin/time", "-f", "%M", "-o", OUTPUT + ".time", *script_of(command)], cwd=data, stdout=output, stderr=subprocess.DEVNULL)
+        most = max(most, int(open(OUTPUT + ".time").read().split()[-1]))
+    return most
 
 
 def first_line(command):
@@ -120,9 +141,9 @@ def main():
             middle = statistics.median(walls)
             entry["tools"][name] = {
                 "threads": available[name][0], "command": commands[name] if len(commands[name]) < 400 else commands[name][:200] + " ...",
-                "status": samples[0][3], "wall": walls, "median": middle, "least": min(walls),
+                "status": samples[0][2], "wall": walls, "median": middle, "least": min(walls),
                 "mad": statistics.median(abs(it - middle) for it in walls), "cpu": statistics.median(it[1] for it in samples),
-                "largest_process_kib": max(it[2] for it in samples), "contents_mb_per_s": entry["contents"] / 1e6 / middle}
+                "largest_process_kib": largest_process(commands[name], options.data), "contents_mb_per_s": entry["contents"] / 1e6 / middle}
         result["workloads"][workload] = entry
         print(f"\n{workload}: {entry['what']} ({entry['files']} files, {entry['contents'] / 1e6:.0f} MB, {rounds} rounds)")
         for name, it in sorted(entry["tools"].items(), key=lambda pair: pair[1]["median"]):
@@ -132,6 +153,8 @@ def main():
             print(f"  {name:16} not timed: {reason}")
         sys.stdout.flush()
     result["load_after"] = os.getloadavg()
+    for path in (OUTPUT, OUTPUT + ".time"):
+        pathlib.Path(path).unlink(missing_ok=True)
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(result, indent=1) + "\n")
 

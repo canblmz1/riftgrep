@@ -42,6 +42,9 @@ class Case:
 
     def expected(self):
         flags, output, matched, failed = self.flags, [], False, False
+        json_total = {"searches": 0, "searches_with_match": 0, "bytes_searched": 0, "matched_lines": 0, "matches": 0}
+        if (self.most == 0 or "-v" in flags and b"" in self.patterns) and not flags & {"-L", "--json"}:
+            return b"", 1
         for name, contents, is_bad in self.files:
             failed |= is_bad
             if contents is None:
@@ -54,46 +57,62 @@ class Case:
                 offset += len(line) + 1
             if self.most is not None:
                 chosen = chosen[:self.most]
-            matched |= bool(chosen) != ("-L" in flags)
+            matched |= bool(chosen)
             shows_name = self.names if self.names is not None else len(self.files) > 1
             zero = b"\0" if "-Z" in flags else None
             prefix = name + (zero or b":") if shows_name else b""
             if "-q" in flags:
                 continue
             if "--json" in flags:
-                output.append(self.json(name, contents, chosen))
-            elif "-c" in flags:
-                output.append(prefix + b"%d\n" % len(chosen))
+                output.append(self.json(name, contents, chosen, json_total))
             elif "-l" in flags or "-L" in flags:
                 if bool(chosen) == ("-l" in flags):
                     output.append(name + (zero or b"\n"))
+            elif "-c" in flags:
+                output.append(prefix + b"%d\n" % len(chosen))
             else:
                 for number, _, line, _ in chosen:
                     output.append(prefix + (b"%d:" % number if "-n" in flags else b"") + line + b"\n")
+        if "--json" in flags and "-q" not in flags:
+            output.append(json.dumps({"type": "summary", "data": {"stats": json_total}}).encode() + b"\n")
         status = 0 if matched and "-q" in flags else 2 if failed else 0 if matched else 1
         return b"".join(output), status
 
-    def json(self, name, contents, chosen):
+    def json(self, name, contents, chosen, totals):
+        # After the last line that -m allows, the rest isn't searched.
+        stops = self.most is not None and len(chosen) == self.most
+        searched = 0 if self.most == 0 else None if stops else len(contents)
+        totals["searches"] += 1
+        totals["bytes_searched"] = None if searched is None or totals["bytes_searched"] is None else totals["bytes_searched"] + searched
         if not chosen:
             return b""
         path = data(name)
         events, total = [{"type": "begin", "data": {"path": path}}], 0
         for number, offset, line, found in chosen:
             whole = line + (b"\n" if offset + len(line) < len(contents) else b"")
+            # An empty match counts only before the line's end, newline included, and not right after another match.
+            found = [(a, b) for i, (a, b) in enumerate(found) if a < b or a < len(whole) and (i == 0 or found[i - 1][1] != a)]
             total += len(found)
             events.append({"type": "match", "data": {
                 "path": path, "lines": data(whole), "line_number": number, "absolute_offset": offset,
                 "submatches": [{"match": data(line[a:b]), "start": a, "end": b} for a, b in found]}})
         events.append({"type": "end", "data": {"path": path, "binary_offset": None, "stats": {
-            "matched_lines": len(chosen), "matches": total}}})
+            "searches": 1, "searches_with_match": 1, "bytes_searched": searched, "matched_lines": len(chosen), "matches": total}}})
+        totals["searches_with_match"] += 1
+        totals["matched_lines"] += len(chosen)
+        totals["matches"] += total
         return b"".join(json.dumps(event).encode() + b"\n" for event in events)
 
 
 def same(got, want, flags):
-    """Two spellings of the same JSON are equal."""
-    if "--json" not in flags:
+    """Two spellings of the same JSON are equal. The model doesn't say how much is searched if -m ends a search."""
+    if "--json" not in flags or "-q" in flags:
         return got == want
     try:
-        return [json.loads(it) for it in got.splitlines()] == [json.loads(it) for it in want.splitlines()]
-    except ValueError:
+        events, wanted = ([json.loads(line) for line in it.splitlines()] for it in (got, want))
+        for one, other in zip(events, wanted):
+            if other["data"].get("stats", {}).get("bytes_searched", 0) is None:
+                other["data"]["stats"]["bytes_searched"] = one["data"]["stats"]["bytes_searched"]
+        return events == wanted
+    except (ValueError, KeyError):
         return False

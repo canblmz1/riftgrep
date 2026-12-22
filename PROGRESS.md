@@ -1,0 +1,28 @@
+# Progress
+
+The state of the work, newest first. What was decided and why is in [DECISIONS.md](DECISIONS.md).
+
+## State
+
+| Part | State |
+|---|---|
+| Compiler built from pinned sources | Running on GitHub's runners |
+| Decoder, search kernels, command line | Written; tested under rustc |
+| The same, compiled by Rattle | Waiting for the compiler |
+| Proofs | Not started, for the same reason |
+| Benchmark suite | Written; results wait for the Rattle build |
+| Release | Nothing published |
+
+## 2026-12-22
+
+- Read Rattle's documents and library, and the sources of ripgrep, ugrep and zgrep: [docs/research.md](docs/research.md),
+  [docs/competitors.md](docs/competitors.md).
+- Started the bootstrap of the compiler.
+- Made the zlib example's decoder stream, and wrote gzip framing on top of it. Fuzzing found one bug, a stale position between
+  members, which is fixed.
+- Wrote the search kernels and compared them with naive loops on 600,000 random texts.
+- Replaced the CRC's tables with folding.
+- Wrote the command line, a reference model in Python, and tests against the model and against zgrep. All agree, but for the
+  differences that docs/competitors.md lists.
+- An independent review and our own found that a header with an endless name took endless memory. Headers are now parsed piece by
+  piece.
