@@ -35,3 +35,19 @@ Development machine: Intel i5-11300H, Windows 11, rustc 1.98.1 for x86-64-v3, be
 | 2026-12-22 | The same, as seen by the whole decoder on `gzip -6` data | 1086 MB/s | 1241 MB/s |
 
 On `gzip -1` data the whole decoder didn't get faster beyond noise (891 and 912 MB/s).
+
+## One large file on several threads: not now
+
+The question was whether decoding on one thread and searching on another would pay. Whole commands on a GitHub runner with 4 threads of an AMD EPYC 7763,
+a rustc build, newest versions of the other tools, 128 MB of generated log and two public files:
+
+| File | riftgrep, 1 thread | igzip \| grep, 2 processes | rapidgzip -P4 \| grep |
+|---|---:|---:|---:|
+| `large` | 105 ms | 189 ms | 161 ms |
+| `wikipedia` | 238 ms | 410 ms | 285 ms |
+| `github` | 505 ms | 823 ms | 585 ms |
+| Processor time for `github` | 505 ms | 969 ms | 2,020 ms |
+
+Decoding takes most of the one thread's time, so a second thread for the rest could save a quarter at best, and would cost a copy between caches. It
+isn't worth its complexity. rapidgzip decodes one file on many threads, and with more than these four it should win. That is on the roadmap, and
+in the README's limitations.

@@ -3,7 +3,7 @@
 *Draft. Lines with RESULTS wait for measurements.*
 
 ---
-title: How to benchmark a grep, and four ways in which I got it wrong
+title: How to benchmark a grep, and five ways in which I got it wrong
 published: false
 tags: performance, linux, opensource, benchmarking
 canonical_url: the published version of technical-blog.md
@@ -21,8 +21,12 @@ measured Python. Use `/usr/bin/time -f %M`.
 **3. Weak opponents.** A shell loop over `gzip -dc | grep` is easy to beat. People in a hurry use `xargs -P`, and `igzip` in place of `gzip`. So the suite has those too, in the newest
 versions, and not the ones of the distribution.
 
-**4. Comparing tools that do different things.** One tool prints counts of 0 and another doesn't, one numbers lines and another doesn't. The suite compares the
-output of all tools first, and doesn't time one that differs.
+**4. Comparing tools that do different things.** One tool prints counts of 0 and another doesn't, one numbers lines and another doesn't. So a tool is only
+timed if its output is right.
+
+**5. Letting the tools vote on what is right.** My first check took what most tools printed. In a tie, my own tool won, because it came first in the list. And
+a tool that failed at once printed nothing, which is exactly right for a search without matches, so it would have looked very fast. A reviewer found
+that. Now a script with none of the tools in it works out the lines, and status and error messages count too.
 
 RESULTS: the chart, and one paragraph on what it shows and where RiftGrep loses.
 

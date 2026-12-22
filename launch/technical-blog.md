@@ -39,7 +39,7 @@ hardest part of the project. The price was its proofs, which are about whole str
 
 Now each thread has a window of 256 KiB, which fits into the second level of cache. The text is decoded, checksummed and searched while it is still there.
 
-## Three bugs that I liked
+## Four bugs that I liked
 
 **The benchmark that was too good.** ugrep searched 128 MB in 5 ms. It turned out that ugrep and GNU grep notice when their output goes to
 `/dev/null`, and stop at the first match, since nobody will see the rest. Look for this in your own benchmarks. Ours write to a file in memory now.
@@ -50,7 +50,11 @@ A file whose name never ends took all the memory there was.
 **The binary file that depended on the weather.** grep doesn't print lines of binary files. My first rule was "a zero byte before the end of what is in the
 window", so for a pipe, the answer depended on how much the writer had written so far.
 
-A model in Python found the last one, by comparing thousands of random files and options. The model has 118 lines and no
+**The gzip file that wasn't finished.** With `tail -f`-like input, a match should be printed when it arrives. The decoder asked for more input
+whenever fewer than 8 bytes were left, since it loads 8 at a time. A complete file of 22 bytes, sent through a pipe that stayed open, was never
+searched. Now it decodes every symbol whose bits are there.
+
+A model in Python found the binary files, by comparing thousands of random files and options. The model has 118 lines and no
 idea of speed. I would write it first next time.
 
 ## What about the proofs?
