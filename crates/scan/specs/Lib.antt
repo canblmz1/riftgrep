@@ -1,0 +1,30 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the search kernels promise. Texts are lists of bytes, and places in them count from 0.
+
+from Prim.Native.Nat use bit_or, ℕ, ◌+◌, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Numbers.Simd use bitmask
+from native.Bool use eqb
+from native.List use get_or, length
+from std.Bool use Bool, cond
+from std.List use List, [], map, ◌∷◌
+from std.Path use ◌≡◌
+
+-- How often a byte is in a list.
+abbrev pub count : (byte : ℕ) → List ℕ → ℕ
+count _ [] = 0
+count byte (x ∷ rest) = cond (eqb x byte) 1 0 + count byte rest
+
+-- The byte isn't at any place from `from` on and before `to`.
+abbrev pub Free : (byte : ℕ) (text : List ℕ) (from to : ℕ) → Type 0
+Free byte text from to = (i : ℕ) → from ≤ i → i < to → get_or text i 0 ≡ byte → ⊥
+
+-- Which bytes of a list are this one.
+abbrev pub marks : (byte : ℕ) → List ℕ → List Bool
+marks byte = map (λ x. eqb x byte)
+
+-- The text has the string at this place. A byte of the text is combined with a fold before it is compared.
+abbrev pub IsAt : (bytes folds text : List ℕ) (place : ℕ) → Type 0
+IsAt bytes folds text place =
+    (k : ℕ) → k < length bytes → bit_or (get_or text (place + k) 0) (get_or folds k 0) ≡ get_or bytes k 0

@@ -1,0 +1,30 @@
+# Checks the lemmas of the proofs that need no compiler, with AnTT alone. This is for working on them: a verdict on the
+# program's code comes only from proofs.yml.
+name: Lemmas
+on:
+  workflow_dispatch:
+  push:
+    paths: ["crates/scan/specs/**", "crates/scan/proofs/**", "tools/check_lemmas.sh", ".github/workflows/lemmas.yml"]
+concurrency: { group: "lemmas-${{ github.ref }}", cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: echo "revision=$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
+      - run: bash toolchain/fetch.sh "$HOME/rattle-src"
+      - id: antt
+        uses: actions/cache@v6
+        with: { path: ~/antt, key: "antt-${{ steps.key.outputs.revision }}" }
+      - name: Build AnTT
+        if: steps.antt.outputs.cache-hit != 'true'
+        run: |
+          cd "$HOME/rattle-src/antt" && cargo build --release -p antt
+          install -D target/release/antt ~/antt/antt
+      - uses: actions/cache@v6
+        with: { path: ~/antt-cache, key: "antt-cache-${{ steps.key.outputs.revision }}-${{ github.run_id }}", restore-keys: "antt-cache-${{ steps.key.outputs.revision }}-" }
+      - run: ANTT=~/antt/antt ANTT_CACHE_DIR=~/antt-cache bash tools/check_lemmas.sh "$HOME/rattle-src"

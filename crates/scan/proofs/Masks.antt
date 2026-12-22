@@ -1,0 +1,169 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the bits of a mask say of the 32 bytes that it was made from.
+
+from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Simd use test_bit-bitmask
+from Rattle.core.specs.Numbers.Bits use LeadingZeros, TrailingZeros, count_ones
+from Rattle.scan.specs use Free, bitmask, count, marks
+from native.Bits use
+    lt-log2_self, log2_self-le, test_bit, test_bit-mod-two-pow, test_bit_def, test_bit_of_lt-two-pow,
+    zero-test_bit
+from native.Bool use eqb
+from native.List use
+    drop, get_or, get_or-drop, get_or-eq_default, get_or-map_of_lt, get_or-take, length, length-map,
+    length-take_of_le, lengths, take
+from native.Nat use div-add-mod, div-div-eq-div-mul, mod-lt, pow-suc, pow-succ'
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Single bits
+
+clear_below : (n places k : ℕ) → n % 2 ^ places ≡ 0 → k < places → test_bit n k ≡ false
+clear_below n places k none below =
+    let same : test_bit (n % 2 ^ places) k ≡ test_bit 0 k = ap (λ m. test_bit m k) none in
+    grind_qf only (test_bit-mod-two-pow places n k, same, zero-test_bit k, below)
+
+set_at : (n k : ℕ) → n / 2 ^ k % 2 ≡ 1 → test_bit n k ≡ true
+set_at n k one = grind_qf only (test_bit_def n k, one)
+
+-- The highest bit of a number is set.
+quotient_one : (n power : ℕ) → power ≤ n → n < 2 * power → n / power ≡ 1
+quotient_one n zero _ below = absurd (omega only below)
+quotient_one n (suc power) above below =
+    let whole = div-add-mod n (suc power) in
+    let rest = mod-lt n (suc power) omega in
+    grind only (whole, rest, above, below)
+
+highest_set : (n : ℕ) → 0 < n → test_bit n (log2 n) ≡ true
+highest_set n some =
+    let one = quotient_one n (2 ^ log2 n) (log2_self-le n some)
+      (omega only (lt-log2_self n, pow-suc 2 (log2 n))) in
+    set_at n (log2 n) (grind_qf only one)
+
+above_highest : (n k : ℕ) → log2 n < k → test_bit n k ≡ false
+above_highest n k above = test_bit_of_lt-two-pow (suc (log2 n)) n k (lt-log2_self n) (omega only above)
+
+-- ---- Lanes
+
+
+-- The bit at `k` tells whether the byte `k` places after `at` is the one that is looked for.
+lane : (byte : ℕ) (text : List ℕ) (at k : ℕ)
+    → at + 32 ≤ length text
+    → k < 32
+    → test_bit (bitmask (marks byte (take 32 (drop at text)))) k ≡ eqb (get_or text (at + k) 0) byte
+lane byte text at k fits below =
+    let block = take 32 (drop at text) in
+    let size : length block ≡ 32 = length-take_of_le 32 (drop at text) (omega lengths) in
+    test_bit-bitmask (marks byte block) k
+    ∙ get_or-map_of_lt block 0 false k (λ x. eqb x byte) (omega only (size, below))
+    ∙ ap (λ x. eqb x byte) (get_or-take 32 (drop at text) k 0 below ∙ get_or-drop at text k 0)
+
+beyond : (byte : ℕ) (text : List ℕ) (at k : ℕ)
+    → 32 ≤ k
+    → test_bit (bitmask (marks byte (take 32 (drop at text)))) k ≡ false
+beyond byte text at k above =
+    let block = take 32 (drop at text) in
+    test_bit-bitmask (marks byte block) k
+    ∙ get_or-eq_default (marks byte block) false (omega (length-map block (λ x. eqb x byte), lengths))
+
+abbrev Mask : (byte : ℕ) (text : List ℕ) (at : ℕ) → ℕ
+Mask byte text at = bitmask (marks byte (take 32 (drop at text)))
+
+-- ---- What the kernels need
+
+pub no_mark : (byte : ℕ) (text : List ℕ) (at : ℕ)
+    → at + 32 ≤ length text
+    → bitmask (marks byte (take 32 (drop at text))) ≡ 0
+    → Free byte text at (at + 32)
+no_mark byte text at fits none i low high found =
+    let k = i - at in
+    let place : at + k ≡ i = omega only low in
+    let bit = lane byte text at k fits (omega only (low, high)) in
+    let clear : test_bit (Mask byte text at) k ≡ false = ap (λ n. test_bit n k) none ∙ zero-test_bit k in
+    grind_qf only (bit, clear, ap (λ p. get_or text p 0) place, found)
+
+pub first_mark : (byte : ℕ) (text : List ℕ) (at zeros : ℕ)
+    → at + 32 ≤ length text
+    → 0 < bitmask (marks byte (take 32 (drop at text)))
+    → TrailingZeros 64 (bitmask (marks byte (take 32 (drop at text)))) zeros
+    → (zeros < 32) × Free byte text at (at + zeros) × (get_or text (at + zeros) 0 ≡ byte)
+first_mark byte text at zeros fits some known =
+    let n = Mask byte text at in
+    let here : test_bit n zeros ≡ true = set_at n zeros (known.below_one some).1 in
+    let within : zeros < 32 = grind_qf only (here, λ (h : 32 ≤ zeros). beyond byte text at zeros h) in
+    (within,
+      (λ i low high found.
+        let k = i - at in
+        let place : at + k ≡ i = omega only low in
+        let bit = lane byte text at k fits (omega only (low, high, within)) in
+        let clear = clear_below n zeros k known.zeros (omega only (low, high)) in
+        grind_qf only (bit, clear, ap (λ p. get_or text p 0) place, found)),
+      grind_qf only (lane byte text at zeros fits within, here))
+
+pub last_mark : (byte : ℕ) (text : List ℕ) (at zeros : ℕ)
+    → at + 32 ≤ length text
+    → 0 < bitmask (marks byte (take 32 (drop at text)))
+    → LeadingZeros 64 (bitmask (marks byte (take 32 (drop at text)))) zeros
+    → (32 ≤ zeros) × (zeros < 64) × Free byte text (at + 64 - zeros) (at + 32)
+      × (get_or text (at + 63 - zeros) 0 ≡ byte)
+last_mark byte text at zeros fits some known =
+    let n = Mask byte text at in
+    let total : log2 n + 1 + zeros ≡ 64 = known.above_one some in
+    let here = highest_set n some in
+    let within : log2 n < 32 = grind_qf only (here, λ (h : 32 ≤ log2 n). beyond byte text at (log2 n) h) in
+    let there : at + log2 n ≡ at + 63 - zeros = omega only total in
+    (omega only (total, within), omega only total,
+      (λ i low high found.
+        let k = i - at in
+        let place : at + k ≡ i = omega only (low, total) in
+        let bit = lane byte text at k fits (omega only (low, high, total)) in
+        let clear = above_highest n k (omega only (low, total)) in
+        grind_qf only (bit, clear, ap (λ p. get_or text p 0) place, found)),
+      grind_qf only (lane byte text at (log2 n) fits within, here, ap (λ p. get_or text p 0) there))
+
+-- ---- Counting
+
+count_ones-zero : (width : ℕ) → count_ones width 0 ≡ 0
+count_ones-zero zero = refl
+count_ones-zero (suc width) = grind_qf only (count_ones-zero width, set_nowhere width)
+  where
+    set_nowhere : (k : ℕ) → 0 / 2 ^ k % 2 ≡ 0
+    set_nowhere k = grind_qf only (test_bit_def 0 k, zero-test_bit k)
+
+-- `count_ones` starts at the highest bit. This starts at the lowest.
+from_lowest : (width n : ℕ) → count_ones (suc width) n ≡ n % 2 + count_ones width (n / 2)
+from_lowest zero n = grind
+from_lowest (suc width) n =
+    let shift : n / 2 ^ suc width ≡ n / 2 / 2 ^ width =
+      ap (λ p. n / p) (pow-succ' 2 width) ∙ sym (div-div-eq-div-mul n 2 (2 ^ width)) in
+    omega only (from_lowest width n, ap (λ q. q % 2) shift)
+
+ones_of_mask : (byte width : ℕ) (block : List ℕ)
+    → length block ≤ width
+    → count_ones width (bitmask (marks byte block)) ≡ count byte block
+ones_of_mask byte width [] _ = count_ones-zero width
+ones_of_mask byte zero (_ ∷ _) few = absurd (omega only few)
+ones_of_mask byte (suc width) (x ∷ rest) few = split (eqb x byte)
+  where
+    split : (bit : Bool)
+        → count_ones (suc width) (cond bit 1 0 + 2 * bitmask (marks byte rest))
+          ≡ cond bit 1 0 + count byte rest
+    split true =
+        let n = bitmask (marks byte rest) in
+        let half : (1 + 2 * n) / 2 ≡ n = omega in
+        let low : (1 + 2 * n) % 2 ≡ 1 = omega in
+        omega only (from_lowest width (1 + 2 * n), low, ap (count_ones width) half,
+          ones_of_mask byte width rest (omega only few))
+    split false =
+        let n = bitmask (marks byte rest) in
+        let half : (0 + 2 * n) / 2 ≡ n = omega in
+        let low : (0 + 2 * n) % 2 ≡ 0 = omega in
+        omega only (from_lowest width (0 + 2 * n), low, ap (count_ones width) half,
+          ones_of_mask byte width rest (omega only few))
+
+pub ones : (byte : ℕ) (text : List ℕ) (at : ℕ)
+    → count_ones 64 (bitmask (marks byte (take 32 (drop at text)))) ≡ count byte (take 32 (drop at text))
+ones byte text at = ones_of_mask byte 64 (take 32 (drop at text)) (omega lengths)

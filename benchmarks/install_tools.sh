@@ -3,7 +3,7 @@
 # install_tools.sh PREFIX: installs the tools that RiftGrep is compared with, on Ubuntu, and prints their versions.
 #
 # Distributions ship old versions of the fast ones, so these are the newest releases as of 2026-12-22: the binaries that ripgrep
-# and rapidgzip publish, with their checksums, and ugrep built with its own script from the commit of its release.
+# and rapidgzip publish, with their checksums, and ugrep built from the commit of its release.
 # grep, gzip and igzip are Ubuntu's.
 set -euo pipefail
 prefix=$(realpath -m "${1:?a folder to install to}")
@@ -40,7 +40,10 @@ ugrep() {
     git init -q "$work/ugrep"
     git -C "$work/ugrep" fetch -q --depth 1 https://github.com/Genivia/ugrep f2cc252c011460f6c75b1fb591813b4b6b59c225
     git -C "$work/ugrep" checkout -q FETCH_HEAD
-    (cd "$work/ugrep" && ./configure --prefix="$prefix" && make -j"$(nproc)" && install src/ugrep "$prefix/bin/ugrep") > "$work/ugrep.log" 2>&1 \
+    # The touching is from its build.sh: a checkout loses the times that tell automake that nothing changed.
+    (cd "$work/ugrep" && touch aclocal.m4 Makefile.am lib/Makefile.am src/Makefile.am && sleep 1 \
+        && touch config.h.in Makefile.in lib/Makefile.in src/Makefile.in && sleep 1 && touch configure \
+        && ./configure --prefix="$prefix" && make -j"$(nproc)" && install src/ugrep "$prefix/bin/ugrep") > "$work/ugrep.log" 2>&1 \
         || { tail -n 40 "$work/ugrep.log"; return 1; }
 }
 
