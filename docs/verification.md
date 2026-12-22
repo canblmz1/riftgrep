@@ -1,7 +1,8 @@
 # What is verified, and what isn't
 
-**RiftGrep as a whole is not verified.** No proof has been checked yet. This page says what each part rests on, and it changes only when a
-checked proof does. Six words are used, always in these senses:
+**RiftGrep as a whole is not verified,** and neither is any of its code yet. What has been checked is the mathematics that the proofs of the line
+kernels will use: [33 definitions and lemmas](https://github.com/canblmz1/riftgrep/actions/runs/51120895462), with no holes. This page says what each part rests on, and it
+changes only when a checked proof does. Six words are used, always in these senses:
 
 | Word | Meaning |
 |---|---|
@@ -37,7 +38,7 @@ search the wrong lines.
 
 A line in the table says "verified" only if a build with proofs on passes in CI, with no axioms and no holes. That is the job "prove" of
 [proofs.yml](../.github/workflows/proofs.yml), whose summary names the commit and the targets. If "prove" was skipped, nothing was proved, even though the run is green. `tools/check_lemmas.sh` is less than that: it
-runs the proof checker over the mathematics in `crates/scan/proofs/Masks.antt`, without the code that the lemmas are for.
+runs the proof checker over the mathematics in `Masks.antt` and `Loops.antt` in `crates/scan/proofs`, without the code that the lemmas are for.
 
 ## What stays trusted even then
 

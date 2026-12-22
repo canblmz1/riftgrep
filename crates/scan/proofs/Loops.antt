@@ -48,7 +48,7 @@ count_one byte text at inside =
 pub nowhere : (byte : ℕ) (text : List ℕ) (at : ℕ) → Free byte text at at
 nowhere byte text at i low high = absurd (omega only (low, high))
 
-before_or_after : (i middle : ℕ) → (i < middle) ⊎ (middle ≤ i)
+pub before_or_after : (i middle : ℕ) → (i < middle) ⊎ (middle ≤ i)
 before_or_after _ zero = inr omega
 before_or_after zero (suc _) = inl omega
 before_or_after (suc i) (suc middle) = elim (before_or_after i middle) [

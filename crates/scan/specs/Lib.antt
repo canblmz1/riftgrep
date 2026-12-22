@@ -4,11 +4,11 @@
 -- What the search kernels promise. Texts are lists of bytes, and places in them count from 0.
 
 from Prim.Native.Nat use bit_or, ℕ, ◌+◌, ◌<◌, ◌≤◌
-pub from Rattle.core.specs.Numbers.Simd use bitmask
+pub from Rattle.core.specs.Numbers.Simd use bitmask, both, replicate
 from native.Bool use eqb
 from native.List use get_or, length
 from std.Bool use Bool, cond
-from std.List use List, [], map, ◌∷◌
+from std.List use List, [], map, zip_with, ◌∷◌
 from std.Path use ◌≡◌
 
 -- How often a byte is in a list.
@@ -28,3 +28,11 @@ marks byte = map (λ x. eqb x byte)
 abbrev pub IsAt : (bytes folds text : List ℕ) (place : ℕ) → Type 0
 IsAt bytes folds text place =
     (k : ℕ) → k < length bytes → bit_or (get_or text (place + k) 0) (get_or folds k 0) ≡ get_or bytes k 0
+
+-- The string is at no place from `from` on and before `stop`.
+abbrev pub Missing : (bytes folds text : List ℕ) (from stop : ℕ) → Type 0
+Missing bytes folds text from stop = (i : ℕ) → from ≤ i → i < stop → IsAt bytes folds text i → ⊥
+
+-- Which of 32 bytes are this one, after the fold.
+abbrev pub lanes : (fold byte : ℕ) → List ℕ → List Bool
+lanes fold byte block = zip_with eqb (zip_with bit_or block (replicate 32 fold)) (replicate 32 byte)

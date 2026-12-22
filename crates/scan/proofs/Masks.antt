@@ -21,12 +21,12 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- Single bits
 
-clear_below : (n places k : ℕ) → n % 2 ^ places ≡ 0 → k < places → test_bit n k ≡ false
+pub clear_below : (n places k : ℕ) → n % 2 ^ places ≡ 0 → k < places → test_bit n k ≡ false
 clear_below n places k none below =
     let same : test_bit (n % 2 ^ places) k ≡ test_bit 0 k = ap (λ m. test_bit m k) none in
     grind_qf only (test_bit-mod-two-pow places n k, same, zero-test_bit k, below)
 
-set_at : (n k : ℕ) → n / 2 ^ k % 2 ≡ 1 → test_bit n k ≡ true
+pub set_at : (n k : ℕ) → n / 2 ^ k % 2 ≡ 1 → test_bit n k ≡ true
 set_at n k one = grind_qf only (test_bit_def n k, one)
 
 -- The highest bit of a number is set.

@@ -1,0 +1,198 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the search for a string rests on. A bit of the mask that isn't set rules out its place, and the loop clears a bit
+-- only after it has looked at the place itself.
+
+from Prim.Native.Nat use bit_and, bit_or, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with, test_bit-bitmask
+from Rattle.core.specs.Numbers.Bits use TrailingZeros
+from Rattle.scan.crate.proofs.Loops use before_or_after
+from Rattle.scan.crate.proofs.Masks use clear_below, set_at
+from Rattle.scan.specs use IsAt, Missing, bitmask, both, lanes
+from native.Bits use
+    bit_and-le_left, test_bit, test_bit-bit_and, test_bit-div-two-pow, test_bit-suc,
+    test_bit_of_lt-two-pow, two-pow-pos, zero-test_bit
+from native.Bool use eqb
+from native.List use
+    drop, get_or, get_or-drop, get_or-replicate, get_or-take, length, length-replicate, length-take_of_le,
+    length-zip_with, lengths, replicate, take
+from native.Nat use div-add-mod, div-eq_of_lt, mul-add-div, mul-suc
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, zip_with
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Which places a mask rules out
+
+lanes_length : (fold byte : ℕ) (text : List ℕ) (from : ℕ)
+    → from + 32 ≤ length text
+    → length (lanes fold byte (take 32 (drop from text))) ≡ 32
+lanes_length fold byte text from fits =
+    let block = take 32 (drop from text) in
+    let size : length block ≡ 32 = length-take_of_le 32 (drop from text) (omega lengths) in
+    let folded = zip_with bit_or block (replicate 32 fold) in
+    let long : length folded ≡ 32 = omega (length-zip_with bit_or block (replicate 32 fold), size, lengths) in
+    omega (length-zip_with eqb folded (replicate 32 byte), long, lengths)
+
+lane : (fold byte : ℕ) (text : List ℕ) (from k : ℕ)
+    → from + 32 ≤ length text
+    → k < 32
+    → get_or (lanes fold byte (take 32 (drop from text))) k false
+      ≡ eqb (bit_or (get_or text (from + k) 0) fold) byte
+lane fold byte text from k fits below =
+    let block = take 32 (drop from text) in
+    let size : length block ≡ 32 = length-take_of_le 32 (drop from text) (omega lengths) in
+    let folded = zip_with bit_or block (replicate 32 fold) in
+    let long : length folded ≡ 32 = omega (length-zip_with bit_or block (replicate 32 fold), size, lengths) in
+    let compared = get_or-zip_with eqb folded (replicate 32 byte) k 0 0 false
+      (omega only (long, below)) (omega (below, lengths)) in
+    let combined = get_or-zip_with bit_or block (replicate 32 fold) k 0 0 0
+      (omega only (size, below)) (omega (below, lengths)) in
+    let element : get_or block k 0 ≡ get_or text (from + k) 0 =
+      get_or-take 32 (drop from text) k 0 below ∙ get_or-drop from text k 0 in
+    grind_qf only (compared, combined, element, get_or-replicate byte 0 32 below, get_or-replicate fold 0 32 below)
+
+-- Where the string is, each of its bytes matches.
+hit : (bytes folds text : List ℕ) (place at k : ℕ)
+    → place < length bytes
+    → at + place + 32 ≤ length text
+    → k < 32
+    → IsAt bytes folds text (at + k)
+    → get_or (lanes (get_or folds place 0) (get_or bytes place 0) (take 32 (drop (at + place) text))) k false ≡ true
+hit bytes folds text place at k inside fits below here =
+    let index : at + place + k ≡ at + k + place = omega in
+    grind_qf only (lane (get_or folds place 0) (get_or bytes place 0) text (at + place) k fits below,
+      ap (λ p. get_or text p 0) index, here place inside)
+
+-- The mask of one block, from the two bytes of the string that are compared first.
+pub excluded : (bytes folds text : List ℕ) (first second at k : ℕ)
+    → first < length bytes
+    → second < length bytes
+    → at + first + 32 ≤ length text
+    → at + second + 32 ≤ length text
+    → k < 32
+    → test_bit (bitmask (zip_with both
+          (lanes (get_or folds first 0) (get_or bytes first 0) (take 32 (drop (at + first) text)))
+          (lanes (get_or folds second 0) (get_or bytes second 0) (take 32 (drop (at + second) text))))) k
+      ≡ false
+    → IsAt bytes folds text (at + k)
+    → ⊥
+excluded bytes folds text first second at k in_one in_other fits_one fits_other below clear here =
+    let one = lanes (get_or folds first 0) (get_or bytes first 0) (take 32 (drop (at + first) text)) in
+    let other = lanes (get_or folds second 0) (get_or bytes second 0) (take 32 (drop (at + second) text)) in
+    let long_one = lanes_length (get_or folds first 0) (get_or bytes first 0) text (at + first) fits_one in
+    let long_other = lanes_length (get_or folds second 0) (get_or bytes second 0) text (at + second) fits_other in
+    let bit = test_bit-bitmask (zip_with both one other) k in
+    let pair = get_or-zip_with both one other k false false false
+      (omega only (long_one, below)) (omega only (long_other, below)) in
+    grind_qf (clear, bit, pair, hit bytes folds text first at k in_one fits_one below here,
+      hit bytes folds text second at k in_other fits_other below here)
+
+-- ---- Clearing the lowest bit
+
+-- Less one, a number keeps the bits above its lowest one.
+above_lowest : (n zeros k : ℕ)
+    → n % 2 ^ zeros ≡ 0
+    → n / 2 ^ zeros % 2 ≡ 1
+    → zeros < k
+    → test_bit (n - 1) k ≡ test_bit n k
+above_lowest n zeros k none one above =
+    let power = 2 ^ zeros in
+    let some : 0 < power = two-pow-pos zeros in
+    let half = n / power / 2 in
+    let odd : n / power ≡ suc (2 * half) = omega only one in
+    let whole : power * (2 * half) + power ≡ n =
+      sym (mul-suc power (2 * half)) ∙ ap (λ q. power * q) (sym odd) ∙ omega only (div-add-mod n power, none) in
+    let less : n - 1 ≡ power * (2 * half) + (power - 1) = omega only (whole, some) in
+    let quotient : (n - 1) / power ≡ 2 * half =
+      ap (λ m. m / power) less ∙ mul-add-div some (2 * half) (power - 1)
+      ∙ ap (λ q. 2 * half + q) (div-eq_of_lt (omega only some)) ∙ omega in
+    let same : (n - 1) / power / 2 ≡ n / power / 2 = omega only quotient in
+    let j = k - zeros - 1 in
+    let place : k ≡ zeros + suc j = omega only above in
+    let shift : (m : ℕ) → test_bit m k ≡ test_bit (m / power / 2) j = λ m.
+      ap (test_bit m) place ∙ sym (test_bit-div-two-pow zeros m (suc j)) ∙ test_bit-suc (m / power) j in
+    shift (n - 1) ∙ ap (λ m. test_bit m j) same ∙ sym (shift n)
+
+pub lowest_cleared : (n zeros k : ℕ)
+    → 0 < n
+    → TrailingZeros 64 n zeros
+    → test_bit (bit_and n (n - 1)) k ≡ false
+    → (test_bit n k ≡ false) ⊎ (k ≡ zeros)
+lowest_cleared n zeros k some known clear =
+    elim (before_or_after k zeros) [
+      | inl less ↦ inl (clear_below n zeros k known.zeros less)
+      | inr more ↦ elim (before_or_after zeros k) [
+          | inl above ↦ inl (grind_qf only (test_bit-bit_and n (n - 1) k, clear,
+              above_lowest n zeros k known.zeros (known.below_one some).1 above))
+          | inr equal ↦ inr (omega only (more, equal))
+        ]
+    ]
+
+-- ---- The loop over the bits of one mask
+
+-- What `find` knows of its mask: the places of the bits that aren't set are ruled out.
+abbrev pub Excluded : (bytes folds text : List ℕ) (at mask : ℕ) → Type 0
+Excluded bytes folds text at mask =
+    (k : ℕ) → k < 32 → test_bit mask k ≡ false → IsAt bytes folds text (at + k) → ⊥
+
+pub cleared : (bytes folds text : List ℕ) (at mask zeros : ℕ)
+    → 0 < mask
+    → TrailingZeros 64 mask zeros
+    → (IsAt bytes folds text (at + zeros) → ⊥)
+    → Excluded bytes folds text at mask
+    → Excluded bytes folds text at (bit_and mask (mask - 1))
+cleared bytes folds text at mask zeros some known wrong others k below clear here =
+    elim (lowest_cleared mask zeros k some known clear) [
+      | inl before ↦ others k below before here
+      | inr last ↦ wrong (subst (λ q. IsAt bytes folds text (at + q)) last here)
+    ]
+
+pub smaller : (mask : ℕ) → mask < 2 ^ 32 → bit_and mask (mask - 1) < 2 ^ 32
+smaller mask small = omega only (bit_and-le_left mask (mask - 1), small)
+
+pub within : (mask zeros : ℕ) → 0 < mask → mask < 2 ^ 32 → TrailingZeros 64 mask zeros → zeros < 32
+within mask zeros some small known =
+    let here : test_bit mask zeros ≡ true = set_at mask zeros (known.below_one some).1 in
+    grind_qf only (here, λ (h : 32 ≤ zeros). test_bit_of_lt-two-pow 32 mask zeros small h)
+
+-- No bit is left, so the string is nowhere in the block.
+pub block_done : (bytes folds text : List ℕ) (at : ℕ)
+    → Excluded bytes folds text at 0
+    → Missing bytes folds text at (at + 32)
+block_done bytes folds text at others i low high here =
+    let k = i - at in
+    let place : i ≡ at + k = omega only low in
+    others k (omega only (low, high)) (zero-test_bit k) (subst (IsAt bytes folds text) place here)
+
+-- The place of the lowest bit is the first one that can have the string.
+pub before_lowest : (bytes folds text : List ℕ) (at mask zeros : ℕ)
+    → zeros < 32
+    → TrailingZeros 64 mask zeros
+    → Excluded bytes folds text at mask
+    → Missing bytes folds text at (at + zeros)
+before_lowest bytes folds text at mask zeros small known others i low high here =
+    let k = i - at in
+    let place : i ≡ at + k = omega only low in
+    others k (omega only (low, high, small)) (clear_below mask zeros k known.zeros (omega only (low, high)))
+      (subst (IsAt bytes folds text) place here)
+
+-- ---- From block to block
+
+pub missing_join : (bytes folds text : List ℕ) (from middle to : ℕ)
+    → Missing bytes folds text from middle
+    → Missing bytes folds text middle to
+    → Missing bytes folds text from to
+missing_join bytes folds text from middle to before after i low high here =
+    elim (before_or_after i middle) [
+      | inl less ↦ before i low less here
+      | inr more ↦ after i more high here
+    ]
+
+pub missing_one : (bytes folds text : List ℕ) (at : ℕ)
+    → (IsAt bytes folds text at → ⊥)
+    → Missing bytes folds text at (at + 1)
+missing_one bytes folds text at wrong i low high here =
+    let same : i ≡ at = omega only (low, high) in
+    wrong (subst (IsAt bytes folds text) same here)

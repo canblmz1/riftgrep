@@ -25,12 +25,15 @@ definition() {
     echo 'from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌'
     echo 'from native.Bits use test_bit, test_bit-suc, test_bit-zero, zero-test_bit'
     echo 'from native.Bool use eqb'
-    echo 'from native.List use get_or'
-    echo 'from std.Bool use Bool, cond, false, true'
-    echo 'from std.List use List, [], ◌∷◌'
+    echo 'from native.List use get_or, length'
+    echo 'pub from native.List use replicate'
+    echo 'from std.Bool use Bool, cond, false, true, ◌&&◌'
+    echo 'from std.List use List, [], zip_with, ◌∷◌'
     echo 'from std.Path use ap, ◌∙◌, ◌≡◌'
     for name in LeadingZeros TrailingZeros count_ones; do echo; definition library/core/specs/Numbers/Bits.antt $name; done
     echo; definition logic/semantics/denotation/src/Vectors.antt bitmask
+    echo; definition library/core/specs/Numbers/Simd.antt both
+    echo; definition logic/types/src/Slice/Masks.antt get_or-zip_with
     echo; definition library/core/specs/Lemmas/Numbers/Simd.antt test_bit-bitmask
 } > "$work/src/Library.antt"
 
