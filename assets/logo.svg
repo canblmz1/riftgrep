@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="420" height="96" role="img" aria-labelledby="t">
+  <title id="t">RiftGrep</title>
+  <style>
+    .ink { fill: #1f2933 } .line { fill: #9aa5b1 } .hit { fill: #e8590c }
+    @media (prefers-color-scheme: dark) { .ink { fill: #f0f4f8 } .line { fill: #627d98 } .hit { fill: #ff922b } }
+  </style>
+  <!-- Lines of text, split by a rift, with the match showing through it. -->
+  <g>
+    <path class="line" d="M8 16h30l-4 8H8z M46 16h34v8H42z"/>
+    <path class="line" d="M8 32h23l-4 8H8z M39 32h41v8H35z"/>
+    <path class="hit" d="M8 48h72v8H8z"/>
+    <path class="line" d="M8 64h26l-4 8H8z M42 64h38v8H38z"/>
+    <path class="line" d="M8 80h19l-4 8H8z M35 80h45v8H31z"/>
+  </g>
+  <text class="ink" x="100" y="68" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="52" font-weight="700" letter-spacing="-2">rift<tspan class="hit">grep</tspan></text>
+</svg>

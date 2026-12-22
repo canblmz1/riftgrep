@@ -1,0 +1,16 @@
+# Security
+
+**Don't use RiftGrep on files from people you don't trust, in production, or with elevated rights.** Rattle is a research
+preview that upstream advises against for production, and neither it nor RiftGrep has had a security audit.
+
+The decoder is where a hostile file could do harm. In the kind of Rattle that it is written in, a bound that isn't proved
+isn't checked at run time either. [docs/verification.md](docs/verification.md) lists what is proved and what is only tested.
+
+## Reporting
+
+Please report a vulnerability privately with GitHub's "Report a vulnerability" button in the Security tab of this repository, and
+not in a public issue. Add a file or a command that shows it, if you can. This is a small project without a
+guaranteed response time.
+
+A crash, a read or write out of bounds, or memory use that grows without a limit on some input all count.
+A wrong search result is an ordinary bug.

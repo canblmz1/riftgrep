@@ -1,0 +1,20 @@
+name: Bug
+description: A wrong result, a crash or a message that doesn't help
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: The command, what it printed, and what you expected. Compare with `zgrep -F` if you can.
+      render: shell
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: A small file that shows it
+      description: Attach it, or give a command that makes it. Please leave out private data.
+    validations: { required: true }
+  - type: input
+    attributes:
+      label: Version and system
+      placeholder: riftgrep --version, uname -r, processor
+    validations: { required: true }

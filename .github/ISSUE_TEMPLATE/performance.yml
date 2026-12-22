@@ -1,0 +1,19 @@
+name: Slower than another tool
+description: A search where another tool is faster, or RiftGrep uses more memory than it should
+labels: [performance]
+body:
+  - type: textarea
+    attributes:
+      label: Both commands and their times
+      description: "`hyperfine -N 'riftgrep ...' 'other ...'` is ideal."
+      render: shell
+    validations: { required: true }
+  - type: textarea
+    attributes:
+      label: The files
+      description: How many, how large, how compressed (`gzip -l`), and what kind of text. Local disk, network or memory?
+    validations: { required: true }
+  - type: input
+    attributes:
+      label: Processor and versions of both tools
+    validations: { required: true }

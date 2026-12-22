@@ -1,0 +1,37 @@
+# Performance strategy
+
+Rules: measure before changing, change one thing, keep what a measurement supports, and write down what didn't work.
+Numbers here are from development builds and guide the work. Published results are in [BENCHMARKS.md](../BENCHMARKS.md).
+
+## Where the time can go
+
+| Part | Expected share | Lever |
+|---|---|---|
+| Starting processes | Most of it, for small files with zgrep or `rg -z` | One process, reused buffers |
+| DEFLATE | Most of it otherwise | Tables that decode several symbols at once, vector copies |
+| CRC-32 | A third, with tables | Folding with vectors |
+| Searching | Small | Two rare bytes, 32 places at a time |
+| Counting newlines | Small, only with `-n` | Vectors |
+| Output | Large only if most lines match | One write for many lines |
+
+## Reference implementation
+
+`tests/cli/model.py` says what the output has to be, in the simplest way we know. It shares no code with RiftGrep. The
+kernels are compared with naive loops in `tests/kernels`. An optimization has to pass both before it is timed.
+
+## A second compiler
+
+`tools/as_rust.py` takes contracts and ghost code out of the sources, which are then valid Rust. This gives a second compiler
+with checked arithmetic to test and fuzz with, a profiler that knows the symbols, and an idea of how much of a result is due to
+the code and how much to Rattle's compiler. No release is built this way, and no result of it is presented as RiftGrep's.
+
+## Log
+
+Development machine: Intel i5-11300H, Windows 11, rustc 1.98.1 for x86-64-v3, best of 7 runs on a log of 3 MB.
+
+| Date | Change | Before | After |
+|---|---|---|---|
+| 2026-12-22 | CRC-32: folding with vectors in place of tables of 16 bytes | 2.4 to 2.7 GB/s | 5.1 to 10.5 GB/s |
+| 2026-12-22 | The same, as seen by the whole decoder on `gzip -6` data | 1086 MB/s | 1241 MB/s |
+
+On `gzip -1` data the whole decoder didn't get faster beyond noise (891 and 912 MB/s).

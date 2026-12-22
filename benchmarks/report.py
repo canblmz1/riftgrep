@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""report.py RESULT.json [--charts FOLDER] [--workloads A,B,..]: the Markdown tables of a result of run.py, and its charts.
+
+Every number in a table or a chart comes from the file. Nothing is typed by hand.
+"""
+import argparse, json, pathlib
+from xml.sax.saxutils import escape
+
+STYLE = """
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #666666 }
+    .title { font-size: 15px; font-weight: 600; fill: #191919 } .name, .value { fill: #191919 }
+    .value { font-variant-numeric: tabular-nums } .ours { fill: #257de0 } .other { fill: #a3a3a3 } .base { stroke: #c2c2c2 }
+    .strong { font-weight: 600 }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #9c9c9c } .title, .name, .value { fill: #efefef } .ours { fill: #338ced } .other { fill: #6b6b6b } .base { stroke: #474747 }
+    }"""
+
+
+def duration(seconds):
+    return f"{seconds:.2f} s" if seconds >= 1 else f"{seconds * 1000:.0f} ms" if seconds >= 0.1 else f"{seconds * 1000:.1f} ms"
+
+
+def ranked(entry):
+    return sorted(entry["tools"].items(), key=lambda pair: pair[1]["median"])
+
+
+def table(name, entry):
+    ours = {it["threads"]: it["median"] for tool, it in entry["tools"].items() if tool.startswith("riftgrep")}
+    lines = [f"### `{name}`: {entry['what']}", "",
+             f"{entry['files']} file{'s' * (entry['files'] != 1)}, {entry['bytes'] / 1e6:.1f} MB on disk, {entry['contents'] / 1e6:.0f} MB of text.", "",
+             "| Tool | Threads | Median | ± MAD | Processor time | Largest process | Text per second | Time relative to riftgrep with as many threads |",
+             "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    for tool, it in ranked(entry):
+        ratio = it["median"] / ours[it["threads"]] if it["threads"] in ours else None
+        cells = [tool, it["threads"], duration(it["median"]), duration(it["mad"]), duration(it["cpu"]),
+                 f"{it['largest_process_kib'] / 1024:.1f} MiB", f"{it['contents_mb_per_s']:,.0f} MB",
+                 "" if ratio is None or tool.startswith("riftgrep") else f"{ratio:.2f}"]
+        mark = "**" if tool.startswith("riftgrep") else ""
+        lines.append("| " + " | ".join(f"{mark}{cell}{mark}" if cell != "" else "" for cell in cells) + " |")
+    for tool, reason in entry["excluded"].items():
+        lines.append(f"\nNot timed, since its output differs: {tool}. {reason}")
+    return "\n".join(lines) + "\n"
+
+
+def chart(result, names):
+    """One panel for each workload, with its own scale from 0. Shorter is better."""
+    row, left, width, right = 24, 132, 760, 74
+    parts, y = [], 24
+    for name in names:
+        entry = result["workloads"][name]
+        rows = ranked(entry)
+        longest = rows[-1][1]["median"]
+        parts.append(f'<text class="title" x="0" y="{y}">{escape(entry["what"][0].upper() + entry["what"][1:])}</text>')
+        y += 14
+        top = y
+        for tool, it in rows:
+            ours = tool.startswith("riftgrep")
+            size = max(4, it["median"] / longest * (width - left - right))
+            parts.append(f'<text class="name{" strong" * ours}" x="{left - 10}" y="{y + 16}" text-anchor="end">{escape(tool)}</text>')
+            parts.append(f'<path class="{"ours" if ours else "other"}" d="M{left} {y + 4}h{size - 4:.1f}a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H{left}z"/>')
+            parts.append(f'<text class="value{" strong" * ours}" x="{left + size + 8:.1f}" y="{y + 16}">{duration(it["median"])}</text>')
+            y += row
+        parts.append(f'<path class="base" d="M{left} {top}V{y}"/>')
+        y += 38
+    note = f"Median time of the whole command, {result['cache']} cache, {result['machine']['cpu']}, {result['machine']['processors']} threads. Shorter is better."
+    parts.append(f'<text x="0" y="{y - 8}">{escape(note)}</text>')
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img">\n'
+            f"  <title>{escape(note)}</title>\n  <style>{STYLE}\n  </style>\n  " + "\n  ".join(parts) + "\n</svg>\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(); parser.add_argument("result", type=pathlib.Path)
+    parser.add_argument("--charts", type=pathlib.Path); parser.add_argument("--workloads", default="small-sparse,rotated-sparse,large-sparse,large-dense")
+    options = parser.parse_args()
+    result = json.loads(options.result.read_text())
+    machine = result["machine"]
+    print(f"- **Machine:** {machine['cpu']}, {machine['processors']} threads, {machine['memory_mib'] / 1024:.1f} GiB, {machine['system']}, Linux {machine['kernel']}")
+    print("- **Versions:** " + result["riftgrep"] + "; " + "; ".join(machine["versions"].values()))
+    print(f"- **Cache:** {result['cache']}. **Load before and after:** {result['load_before'][0]:.2f}, {result['load_after'][0]:.2f}")
+    print(f"- **Data:** seed {result['data']['seed']}, scale {result['data']['scale']}, zlib {result['data']['zlib']}\n")
+    for name, entry in result["workloads"].items():
+        print(table(name, entry))
+    names = [it for it in options.workloads.split(",") if it in result["workloads"]]
+    if options.charts and names:
+        options.charts.mkdir(parents=True, exist_ok=True)
+        (options.charts / f"{options.result.stem}.svg").write_text(chart(result, names), encoding="utf-8", newline="\n")
+
+
+if __name__ == "__main__":
+    main()
