@@ -8,14 +8,14 @@
 
 | Crate | What it does | Kind of Rattle |
 |---|---|---|
-| `third_party/rattle-zlib/{bytes,common,inflate}` | Decodes DEFLATE. From Rattle's zlib example; `stream.rt` is ours and makes it stop and go on | Plain |
-| `crates/gunzip` | gzip members, headers, trailers and CRC-32 | Plain |
-| `crates/scan` | Finds strings and newlines with vectors | Plain |
+| `third_party/rattle-zlib/{bytes,common,inflate}` | Decodes DEFLATE. From Rattle's zlib example; `stream.rt` is ours and makes it stop and go on | Rust dialect |
+| `crates/gunzip` | gzip members, headers, trailers and CRC-32 | Rust dialect |
+| `crates/scan` | Finds strings and newlines with vectors | `needle.rt`: Rust dialect; `lines.rt`: plain, with contracts |
 | `crates/riftgrep` | Command line, files, threads and output | Rust dialect |
 
-**Why two kinds.** In plain Rattle, a bound is either proved or not checked at all. That suits small kernels that can be
-proved. The command line has much code and little to gain from speed, so it is in the dialect, where a mistake is a panic and
-not memory corruption. [verification.md](verification.md) says what is proved.
+**Why two kinds.** In plain Rattle, a bound is either proved or not checked at all. In the dialect it is checked at run time, so a
+mistake ends the program and doesn't corrupt memory. So whatever isn't proved belongs in the dialect, above all the decoder, which reads
+files from anywhere. The checks cost less than the noise of our measurements. [verification.md](verification.md) says what is proved.
 
 ## A file's way
 

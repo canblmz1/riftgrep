@@ -29,8 +29,8 @@ once with `toolchain/fetch.sh` and `toolchain/bootstrap.sh`, and then run `tools
 
 ## Rules
 
-- **Plain Rattle doesn't check bounds at run time.** In `crates/gunzip`, `crates/scan` and `third_party/rattle-zlib`, an index or a
-  subtraction that can go wrong corrupts memory. Say in the pull request why it can't, or prove it.
+- **Code without a proof is in the Rust dialect**, with `#![dialect(Rust)]`. Plain Rattle doesn't check bounds at run time, so there an
+  index or a subtraction that can go wrong corrupts memory. Only `crates/scan/src/lines.rt` is in it now.
 - **A faster version needs numbers**: the command, the machine, before and after, and the spread. Slower results are welcome too.
 - **A fix needs a test** that fails without it.
 - Files in `third_party` keep their notices, and say so if they were changed.

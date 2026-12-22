@@ -4,6 +4,8 @@
 
 //! A decoder of deflate streams that takes its input and gives its output in parts.
 
+#![dialect(Rust)]
+
 mod header;
 mod stream;
 mod symbols;

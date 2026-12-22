@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the RiftGrep authors: checked at run time, so the contracts and proofs are left out.
 
 //! The header of a dynamic block (RFC 1951, 3.2.7).
 
@@ -14,9 +15,7 @@ static RUN_BASES: [u16; 19] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3
 static RUN_EXTRAS: [u8; 19] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 7];
 
 #[inline(always)]
-fn runs() -> Numbers
-    ensures { (result.bases.now ≡ specs.run_bases) × (result.extras.now ≡ specs.run_extras) }
-{
+fn runs() -> Numbers {
     Numbers {
         bases: &RUN_BASES,
         extras: &RUN_EXTRAS,
@@ -24,11 +23,7 @@ fn runs() -> Numbers
 }
 
 /// The lengths of the code length code.
-fn first_lengths(input: &[u8], mut bits: Bits, count: usize) -> Option<(Bits, [u8; 19])>
-    requires reads { specs.Reads input.now bits 0 }
-    requires few { count ≤ 19 }
-    ensures { specs.ReadsTriples input.now bits count result }
-{
+fn first_lengths(input: &[u8], mut bits: Bits, count: usize) -> Option<(Bits, [u8; 19])> {
     let mut lengths = [0; 19];
     let mut i = 0;
     while i < count {
@@ -52,14 +47,7 @@ fn read_lengths(
     table: &Table,
     total: usize,
     lengths: &mut [u8; ROOM],
-) -> Option<Bits>
-    requires reads { specs.Reads input.now bits 0 }
-    requires table { specs.HasNumbers table.now specs.run_bases specs.run_extras }
-    requires symbols { length (specs.lengths_of table.now.code) ≡ 19 }
-    requires few { total ≤ 286 + 30 }
-    requires zeros { specs.AllLe 0 lengths.old }
-    ensures { specs.ReadsLengths input.now bits (specs.lengths_of table.now.code) total (take total lengths.new) result }
-{
+) -> Option<Bits> {
     let mut filled = 0;
     let mut last = 0;
     while filled < total {
@@ -83,12 +71,7 @@ fn read_lengths(
     Some(bits)
 }
 
-pub fn header(input: &[u8], bits: Bits, tables: &mut Tables) -> Option<Bits>
-    requires reads { specs.Reads input.now bits 0 }
-    requires kept { specs.Kept tables.old }
-    ensures kept { specs.Kept tables.new }
-    ensures read { specs.ReadsHeader input.now bits tables.new result }
-{
+pub fn header(input: &[u8], bits: Bits, tables: &mut Tables) -> Option<Bits> {
     let bits = bits.fill(input);
     if bits.count < 14 {
         return None;

@@ -2,6 +2,7 @@
 // Copyright (C) 1995-2026 Jean-loup Gailly
 // For conditions of distribution and use, see copyright notice in zlib.h
 // Modified by Anthropic, 2026-12-14
+// Modified by the RiftGrep authors: checked at run time, so the contracts and proofs are left out.
 
 //! The symbols of lengths and distances (RFC 1951, 3.2.5), and the format's other tables.
 
@@ -100,86 +101,51 @@ static REVERSED: [u8; 256] = [
 
 /// The symbol of a match's length, less 257.
 #[inline(always)]
-pub fn length_symbol(len: usize) -> usize
-    requires { (3 ≤ len) × (len ≤ 258) }
-    ensures value { result ≡ specs.length_symbol len }
-    ensures bound { result ≤ 28 }
-{
+pub fn length_symbol(len: usize) -> usize {
     LENGTH_SYMBOLS[len - 3] as usize
 }
 
 #[inline(always)]
-pub fn length_base(symbol: usize) -> usize
-    requires { symbol ≤ 28 }
-    ensures { result ≡ specs.length_base symbol }
-{
+pub fn length_base(symbol: usize) -> usize {
     LENGTH_BASES[symbol] as usize
 }
 
 #[inline(always)]
-pub fn length_extra(symbol: usize) -> usize
-    requires { symbol ≤ 28 }
-    ensures value { result ≡ specs.length_extra symbol }
-    ensures bound { result ≤ 5 }
-{
+pub fn length_extra(symbol: usize) -> usize {
     LENGTH_EXTRAS[symbol] as usize
 }
 
 #[inline(always)]
-pub fn distance_symbol(distance: usize) -> usize
-    requires { (1 ≤ distance) × (distance ≤ 32768) }
-    ensures bound { result ≤ 29 }
-    ensures holds { specs.IsDistance result distance }
-{
+pub fn distance_symbol(distance: usize) -> usize {
     let back = distance - 1;
     DISTANCE_SYMBOLS[if back < 256 { back } else { 256 + back / 128 }] as usize
 }
 
 #[inline(always)]
-pub fn distance_base(symbol: usize) -> usize
-    requires { symbol ≤ 29 }
-    ensures value { result ≡ specs.distance_base symbol }
-    ensures bound { (1 ≤ result) × (result ≤ 32768) }
-{
+pub fn distance_base(symbol: usize) -> usize {
     DISTANCE_BASES[symbol] as usize
 }
 
 #[inline(always)]
-pub fn distance_extra(symbol: usize) -> usize
-    requires { symbol ≤ 29 }
-    ensures value { result ≡ specs.distance_extra symbol }
-    ensures bound { result ≤ 13 }
-{
+pub fn distance_extra(symbol: usize) -> usize {
     DISTANCE_EXTRAS[symbol] as usize
 }
 
 /// The symbol of the code length code whose length a header gives at this place.
 #[inline(always)]
-pub fn order(place: usize) -> usize
-    requires { place < 19 }
-    ensures value { result ≡ specs.at specs.length_code_order place }
-    ensures bound { result < 19 }
-{
+pub fn order(place: usize) -> usize {
     ORDER[place] as usize
 }
 
-pub fn fixed_lengths() -> &'static [u8]
-    ensures { result.now ≡ specs.fixed_lengths }
-{
+pub fn fixed_lengths() -> &'static [u8] {
     &FIXED_LENGTHS
 }
 
-pub fn fixed_distances() -> &'static [u8]
-    ensures { result.now ≡ specs.fixed_distances }
-{
+pub fn fixed_distances() -> &'static [u8] {
     &FIXED_DISTANCES
 }
 
 #[inline(always)]
-pub fn reversed_byte(byte: usize) -> u32
-    requires { byte < 256 }
-    ensures value { result ≡ specs.turn 8 byte }
-    ensures bound { result < 256 }
-{
+pub fn reversed_byte(byte: usize) -> u32 {
     REVERSED[byte] as u32
 }

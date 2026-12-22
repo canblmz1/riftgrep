@@ -3,10 +3,11 @@
 
 //! A fixed string to look for.
 
+#![dialect(Rust)]
+
 use core::simd::prelude::{SimdPartialEq, u8x32};
 
 /// A string and the two of its bytes that a text is least likely to have.
-#[derive(Drop)]
 pub struct Needle {
     /// With `folds`, the bits that a letter's cases differ in are set.
     bytes: Vec<u8>,

@@ -3,8 +3,9 @@
 **Don't use RiftGrep on files from people you don't trust, in production, or with elevated rights.** Rattle is a research
 preview that upstream advises against for production, and neither it nor RiftGrep has had a security audit.
 
-The decoder is where a hostile file could do harm. In the kind of Rattle that it is written in, a bound that isn't proved
-isn't checked at run time either. [docs/verification.md](docs/verification.md) lists what is proved and what is only tested.
+The decoder is where a hostile file could do harm. Its arithmetic and indices are checked at run time, so a mistake there should end the
+program and not corrupt memory. That relies on a young compiler. [docs/verification.md](docs/verification.md) lists what is proved,
+what is checked and what is only tested.
 
 ## Reporting
 

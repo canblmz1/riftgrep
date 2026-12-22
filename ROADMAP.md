@@ -4,7 +4,7 @@ What would help most, in this order. There are no dates.
 
 ## Next
 
-- Proofs for the rest of the plain Rattle code, so that no bound is left unchecked. [docs/verification.md](docs/verification.md) has the state.
+- Proofs for the search kernels, and then for the decoder. [docs/verification.md](docs/verification.md) has the state.
 - Regular expressions, on top of the same reader and window
 - `-A`, `-B`, `-C`, `-o`, `-w`, `-x`, and `-f FILE`
 

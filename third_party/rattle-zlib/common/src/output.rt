@@ -1,6 +1,7 @@
 // chunkset_tpl.h -- inline functions to copy small data chunks.
 // For conditions of distribution and use, see copyright notice in zlib.h
 // Modified by Anthropic, 2026-12-14
+// Modified by the RiftGrep authors: checked at run time, so the contracts and proofs are left out.
 
 //! Copies in the output.
 
@@ -11,24 +12,14 @@ pub const SLACK: usize = 258 + 64;
 
 /// A match that one copy covers.
 #[inline(always)]
-pub fn copy_short(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize
-    requires room { end + 32 ≤ length window.old }
-    requires short { run ≤ 32 × run ≤ distance × distance ≤ end }
-    ensures end { result ≡ end + run }
-    ensures written { take result window.new ≡ specs.copy_back run distance (take end window.old) }
-{
+pub fn copy_short(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize {
     copy32(window, end - distance, end);
     end + run
 }
 
 /// A match of any kind.
 #[inline(always)]
-pub fn copy(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize
-    requires room { end + run + 64 ≤ length window.old }
-    requires distance { 1 ≤ distance × distance ≤ end }
-    ensures end { result ≡ end + run }
-    ensures written { take result window.new ≡ specs.copy_back run distance (take end window.old) }
-{
+pub fn copy(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize {
     if distance < 32 {
         return repeat(window, end, run, distance);
     }
@@ -45,12 +36,7 @@ pub fn copy(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize
 }
 
 /// The same, with no room to spare.
-pub fn copy_exact(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize
-    requires room { end + run ≤ length window.old }
-    requires distance { 1 ≤ distance × distance ≤ end }
-    ensures end { result ≡ end + run }
-    ensures written { take result window.new ≡ specs.copy_back run distance (take end window.old) }
-{
+pub fn copy_exact(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize {
     let stop = end + run;
     if window.len() - stop >= 64 {
         return copy(window, end, run, distance);
@@ -65,12 +51,7 @@ pub fn copy_exact(window: &mut [u8], end: usize, run: usize, distance: usize) ->
 
 /// The bytes repeat, so they can come from one place, in steps of whole periods.
 #[inline(never)]
-fn repeat(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize
-    requires room { end + run + 64 ≤ length window.old }
-    requires distance { 1 ≤ distance × distance ≤ end × distance < 32 }
-    ensures end { result ≡ end + run }
-    ensures written { take result window.new ≡ specs.copy_back run distance (take end window.old) }
-{
+fn repeat(window: &mut [u8], end: usize, run: usize, distance: usize) -> usize {
     let stop = end + run;
     if distance == 1 {
         let byte = window[end - 1];

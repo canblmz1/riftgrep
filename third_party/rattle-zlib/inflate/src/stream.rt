@@ -1,5 +1,6 @@
 // Copyright 2026 The RiftGrep authors
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the RiftGrep authors: checked at run time, so the contracts and proofs are left out.
 
 //! A decoder that keeps its place between calls.
 
@@ -21,7 +22,6 @@ enum Within {
     Dynamic,
 }
 
-#[derive(Drop)]
 pub struct Inflater {
     fixed: Option<Tables>,
     dynamic: Tables,

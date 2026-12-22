@@ -59,7 +59,6 @@ enum Stage {
     Between,
 }
 
-#[derive(Drop)]
 pub struct Gunzip {
     inflater: Inflater,
     folding: Folding,

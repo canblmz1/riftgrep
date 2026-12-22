@@ -25,13 +25,11 @@ const BLOCK: usize = 1 << 14;
 const LEAST_FOLDED: usize = 3 * FAR;
 
 /// Table `k` has the remainder of each byte with `k` zero bytes after it, at `256 * k`.
-#[derive(Drop)]
 pub struct Crc {
     tables: Vec<u32>,
 }
 
 /// Room for the last `FAR` folded bytes, a block and a vector.
-#[derive(Drop)]
 pub struct Folding {
     bytes: Vec<u8>,
 }

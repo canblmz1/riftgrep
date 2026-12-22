@@ -21,7 +21,7 @@ docs() { # FOLDER
     install -m 644 -D -t "$1/licenses/rattle-zlib" third_party/rattle-zlib/licenses/*
     install -m 644 -D "$rattle/NOTICE" "$1/licenses/rattle/NOTICE"
     install -m 644 -D "$(ls "$rattle/LICENSE" "$rattle/../LICENSE" 2> /dev/null | head -n 1)" "$1/licenses/rattle/LICENSE"
-    (cd "$rattle/library" && find . -path '*/third_party/*' \( -name 'LICENSE*' -o -name UNLICENSE \) -print0) \
+    (cd "$rattle/library" && find . -path '*/third_party/*' \( -name 'LICENSE*' -o -name UNLICENSE -o -name COPYING \) -print0) \
         | while IFS= read -r -d '' file; do install -m 644 -D "$rattle/library/$file" "$1/licenses/rattle/library/$file"; done
 }
 

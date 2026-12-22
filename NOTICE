@@ -5,6 +5,10 @@ third_party/rattle-zlib has code from Rattle's zlib example (https://github.com/
 Copyright 2026 Anthropic PBC, under the Apache License 2.0. Parts of that derive from fdeflate, zlib-ng and zlib;
 their licenses are in third_party/rattle-zlib/licenses. Files that RiftGrep changed say so.
 
+A compiled riftgrep also has parts of Rattle's standard library, from the same place and under the same license. Some
+of its files are adapted from memchr, equivalent, Rust's standard library, LLVM's libc and other projects, or have data of
+the Unicode Character Database. Release archives have its NOTICE and all of these licenses in the folder licenses/rattle.
+
 The checksum in crates/gunzip/src/crc.rt folds its input with a sparse multiple of the CRC-32 polynomial. The idea
 is from Sam Russell, "Chorba: A novel CRC32 implementation", arXiv:2412.16398. The code and the multiple that it
 uses are RiftGrep's own.

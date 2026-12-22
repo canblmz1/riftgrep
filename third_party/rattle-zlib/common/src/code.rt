@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the RiftGrep authors: checked at run time, so the contracts and proofs are left out.
 
 //! A prefix code in canonical order (RFC 1951, 3.2.2).
 
@@ -8,7 +9,6 @@ use crate::tables::reversed_byte;
 /// All of the code space, in codes of 15 bits.
 const WHOLE: u32 = 1 << 15;
 
-#[derive(Drop)]
 pub struct Code {
     /// The first `symbols` are the length of each symbol's code. Only contracts read them.
     pub lengths: [u8; 288],
@@ -35,13 +35,7 @@ impl Code {
     }
 
     /// It sorts the symbols only if the code space has room for them.
-    pub fn set(&mut self, lengths: &[u8])
-        requires few { length lengths.now ≤ 288 }
-        requires short { specs.AllLe 15 lengths.now }
-        ensures lengths { specs.lengths_of self.new ≡ lengths.now }
-        ensures measured { specs.Measured self.new }
-        ensures canonical { specs.used lengths.now 15 ≤ 2 ^ 15 → specs.Canonical self.new }
-    {
+    pub fn set(&mut self, lengths: &[u8]) {
         bytes::put(&mut self.lengths, 0, lengths);
         self.symbols = lengths.len();
 
@@ -95,34 +89,21 @@ impl Code {
         }
     }
 
-    pub fn is_whole(&self) -> bool
-        requires { specs.Measured self.now }
-        ensures { result ≡ specs.whole (specs.lengths_of self.now) }
-    {
+    pub fn is_whole(&self) -> bool {
         self.used[15] == WHOLE
     }
 
-    pub fn is_lone(&self) -> bool
-        requires { specs.Measured self.now }
-        ensures { result ≡ specs.lone (specs.lengths_of self.now) }
-    {
+    pub fn is_lone(&self) -> bool {
         self.used[15] == WHOLE / 2 && self.used[1] == WHOLE / 2
     }
 
-    pub fn is_codeless(&self) -> bool
-        requires { specs.Measured self.now }
-        ensures { result ≡ specs.codeless (specs.lengths_of self.now) }
-    {
+    pub fn is_codeless(&self) -> bool {
         self.used[15] == 0
     }
 
     /// The symbol that `word` starts with and the length of its code, which is 0 if there is none.
     #[inline(never)]
-    pub fn find(&self, word: u64) -> (usize, usize)
-        requires { specs.Canonical self.now }
-        ensures none { result.1 ≡ 0 → (v n : ℕ) → ¬ (specs.At (specs.lengths_of self.now) v n word) }
-        ensures some { result.1 ≢ 0 → specs.At (specs.lengths_of self.now) result.0 result.1 word }
-    {
+    pub fn find(&self, word: u64) -> (usize, usize) {
         let code = reverse((word & 0x7fff) as u32);
         if code >= self.used[15] {
             return (0, 0);
@@ -141,9 +122,6 @@ impl Code {
 
 /// Reverses 15 bits.
 #[inline(always)]
-fn reverse(code: u32) -> u32
-    requires { code < 2 ^ 15 }
-    ensures { result ≡ specs.turn 15 code }
-{
+fn reverse(code: u32) -> u32 {
     reversed_byte((code & 255) as usize) << 7 | reversed_byte((code >> 8) as usize) >> 1
 }

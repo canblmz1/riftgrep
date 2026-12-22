@@ -50,8 +50,6 @@ def convert(text):
     text = re.sub(r"(?m)^[ \t]*#!?\[(?:total|partial|never_panics|unconfined|targets\(.*\)|dialect\(.*\))\]\n", "", text)
     text = re.sub(r"#\[derive\(([^)]*)\)\]", lambda m: "#[derive(" + ", ".join(
         name for name in m[1].split(", ") if name != "Drop") + ")]", text)
-    text = text.replace("use core::slice::chunk_at_mut;", """
-fn chunk_at_mut<const N: usize>(s: &mut [u8], at: usize) -> &mut [u8; N] { (&mut s[at..at + N]).try_into().unwrap() }""")
     text = text.replace("std::os::unix::ffi", "crate::unix").replace("std::os::unix::fs", "crate::unix")
     return text.replace("use std::lang::rust::native::thread;", "use std::thread;")
 

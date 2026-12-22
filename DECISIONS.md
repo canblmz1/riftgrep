@@ -12,15 +12,17 @@ six hours. `toolchain/bootstrap.sh` calls upstream's own functions in upstream's
 
 Its tables and inner loops are fast and well tested, and its license is ours. It decodes a whole stream into one buffer, though, which
 for a search tool means memory as large as the largest file. `inflate/src/stream.rt` is new and keeps the place between
-calls. `symbols.rt` was changed so that each loop stops between symbols. The contracts of the changed functions
-were dropped rather than left there untrue.
+calls. `symbols.rt` was changed so that each loop stops between symbols. Its contracts and proofs were
+left out rather than kept where nobody checks them, since they are about whole streams.
 
 *Rejected:* writing a decoder from nothing. It would have taken longer and been slower, with nothing gained.
 
-## 3. Plain Rattle for kernels, the Rust dialect for the rest
+## 3. Plain Rattle only where there is a contract to prove
 
-Plain Rattle has no run-time checks, so all of it should be proved or at least fuzzed. The less there is of it, the better.
-The command line has checked arithmetic and indices instead.
+Plain Rattle has no run-time checks. First, all kernels were written in it, and the decoder relied on fuzzing alone. Then the checks were
+measured with rustc on two logs, three runs each: without them the decoder made 940 to 1569 MB/s, and with them 790 to 1618. If they cost anything, it is
+less than the noise of that machine. So the decoder, the checksum and the string search moved to the Rust dialect, where a mistake can't corrupt memory. This has to be measured again
+with Rattle's own compiler.
 
 ## 4. Recognize gzip by contents, never by name
 

@@ -3,6 +3,8 @@
 
 //! Reads gzip files (RFC 1952): headers, checksums, and members one after another.
 
+#![dialect(Rust)]
+
 mod crc;
 mod member;
 

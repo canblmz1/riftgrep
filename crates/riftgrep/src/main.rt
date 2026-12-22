@@ -3,8 +3,7 @@
 
 //! `riftgrep`, which searches gzip files and plain ones for fixed strings.
 //!
-//! This crate is in Rattle's Rust dialect, where arithmetic and indices are checked at run time. The loops that
-//! need speed are in `gunzip` and `scan`.
+//! The loops that need speed are in `gunzip` and `scan`.
 
 #![dialect(Rust)]
 

@@ -1,4 +1,5 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by the RiftGrep authors: checked at run time, so the contracts and proofs are left out.
 
 //! The tables of a block's two codes. An entry of the first may be two literals, or a whole match.
 
@@ -22,9 +23,7 @@ static DISTANCE_EXTRAS: [u8; 30] = [
 ];
 
 #[inline(always)]
-pub fn lengths() -> Numbers
-    ensures { (result.bases.now ≡ specs.length_bases) × (result.extras.now ≡ specs.length_extras) }
-{
+pub fn lengths() -> Numbers {
     Numbers {
         bases: &LENGTH_BASES,
         extras: &LENGTH_EXTRAS,
@@ -32,9 +31,7 @@ pub fn lengths() -> Numbers
 }
 
 #[inline(always)]
-pub fn distances() -> Numbers
-    ensures { (result.bases.now ≡ specs.distance_bases) × (result.extras.now ≡ specs.distance_extras) }
-{
+pub fn distances() -> Numbers {
     Numbers {
         bases: &DISTANCE_BASES,
         extras: &DISTANCE_EXTRAS,
@@ -48,9 +45,7 @@ const SHORT: usize = 32;
 pub const AWAY: usize = 128;
 
 #[inline(always)]
-pub fn literals(low: u16, count: u8) -> Step
-    ensures { result ≡ specs.literals low count }
-{
+pub fn literals(low: u16, count: u8) -> Step {
     Step {
         low,
         base: AWAY as u16,
@@ -70,17 +65,7 @@ struct Run {
 
 /// The literals whose codes have `bits` bits. It gives the place after them in `code.sorted`.
 #[inline(always)]
-fn put_literals(code: &Code, bits: usize, steps: &mut [Step], totals: &mut [u8]) -> usize
-    requires canonical { specs.Canonical code.now }
-    requires room { specs.Indexed bits steps.old totals.old }
-    requires some { 1 ≤ bits }
-    ensures end { specs.EndsLiterals code.now bits result }
-    ensures keeps {
-        (ds : List ℕ)
-        → specs.Sound (specs.Entry (specs.lengths_of code.now) ds) bits steps.old totals.old
-        → specs.Sound (specs.Entry (specs.lengths_of code.now) ds) bits steps.new totals.new
-    }
-{
+fn put_literals(code: &Code, bits: usize, steps: &mut [Step], totals: &mut [u8]) -> usize {
     let mut k = code.first[bits] as usize;
     while k < code.first[bits + 1] as usize && code.sorted[k] < 256 {
         let at = code.words[k] as usize;
@@ -101,26 +86,14 @@ fn put_lengths(
     mut count: usize,
     steps: &mut [Step],
     totals: &mut [u8],
-) -> usize
-    requires canonical { specs.Canonical code.now }
-    requires room { specs.Indexed bits steps.old totals.old }
-    requires some { 1 ≤ bits }
-    requires from { specs.EndsLiterals code.now bits from }
-    requires runs { specs.AreRuns (specs.lengths_of code.now) runs.old count }
-    ensures runs { specs.AreRuns (specs.lengths_of code.now) runs.new result }
-    ensures keeps {
-        (ds : List ℕ)
-        → specs.Sound (specs.Entry (specs.lengths_of code.now) ds) bits steps.old totals.old
-        → specs.Sound (specs.Entry (specs.lengths_of code.now) ds) bits steps.new totals.new
-    }
-{
+) -> usize {
     let mut k = from;
     'symbols: while k < code.first[bits + 1] as usize {
         let symbol = code.sorted[k] as usize;
         if 256 < symbol && symbol < 286 {
             let at = code.words[k] as usize;
             let (step, total) = lengths().entry(symbol - 257, bits);
-            prove! { specs.Number specs.length_bases specs.length_extras (specs.lengths_of code.now) 257 at step total };
+
             steps[at] = step;
             totals[at] = NUMBER + total;
             let mut extra = 0;
@@ -150,17 +123,7 @@ fn put_pairs(
     b_end: usize,
     steps: &mut [Step],
     totals: &mut [u8],
-)
-    requires canonical { specs.Canonical code.now }
-    requires room { specs.Indexed (a + b) steps.old totals.old }
-    requires some { 1 ≤ a × 1 ≤ b }
-    requires ends { specs.EndsLiterals code.now a a_end × specs.EndsLiterals code.now b b_end }
-    ensures keeps {
-        (ds : List ℕ)
-        → specs.Sound (specs.Entry (specs.lengths_of code.now) ds) (a + b) steps.old totals.old
-        → specs.Sound (specs.Entry (specs.lengths_of code.now) ds) (a + b) steps.new totals.new
-    }
-{
+) {
     let mut j = code.first[b] as usize;
     'second: while j < b_end {
         let (high, second) = ((code.words[j] as usize) << a, code.sorted[j] << 8);
@@ -177,17 +140,7 @@ fn put_pairs(
 
 /// The run with each distance whose code brings it to `bits` bits, unless the match may overlap itself.
 #[inline(always)]
-fn put_matches(back: &Code, run: Run, bits: usize, steps: &mut [Step], totals: &mut [u8])
-    requires canonical { specs.Canonical back.now }
-    requires room { specs.Indexed bits steps.old totals.old }
-    requires fits { run.bits < bits × run.word < 2 ^ run.bits }
-    ensures keeps {
-        (ls : List ℕ)
-        → specs.IsRun ls run
-        → specs.Sound (specs.Entry ls (specs.lengths_of back.now)) bits steps.old totals.old
-        → specs.Sound (specs.Entry ls (specs.lengths_of back.now)) bits steps.new totals.new
-    }
-{
+fn put_matches(back: &Code, run: Run, bits: usize, steps: &mut [Step], totals: &mut [u8]) {
     let rest = bits - run.bits as usize;
     let mut j = back.first[rest + 1] as usize;
     while j > back.first[rest] as usize {
@@ -211,12 +164,7 @@ fn put_matches(back: &Code, run: Run, bits: usize, steps: &mut [Step], totals: &
     }
 }
 
-fn fill(main: &mut Table, back: &Code, most: usize)
-    requires canonical { specs.Canonical main.old.code × specs.Canonical back.now }
-    requires room { specs.HasRoom main.old most }
-    ensures same { specs.SameCode main.old main.new }
-    ensures filled { specs.HasEntries main.new (specs.lengths_of back.now) }
-{
+fn fill(main: &mut Table, back: &Code, most: usize) {
     let mut ends = [0; 16];
     let mut runs = [Run {
         word: 0,
@@ -248,7 +196,6 @@ fn fill(main: &mut Table, back: &Code, most: usize)
     }
 }
 
-#[derive(Drop)]
 pub struct Tables {
     pub main: Table,
     pub back: Table,
@@ -258,9 +205,7 @@ pub struct Tables {
 
 impl Tables {
     /// As large as an input of `size` bytes repays.
-    pub fn new(size: usize) -> Tables
-        ensures { specs.Kept result }
-    {
+    pub fn new(size: usize) -> Tables {
         let most = if size < 500 {
             9
         } else if size < 1500 {
@@ -278,14 +223,7 @@ impl Tables {
     }
 
     /// False if the format doesn't allow the codes. `back` takes up to `bits` bits.
-    pub fn set(&mut self, lengths: &[u8], back_lengths: &[u8], bits: usize) -> bool
-        requires kept { specs.Kept self.old }
-        requires few { 256 < length lengths.now × length lengths.now ≤ 288 × length back_lengths.now ≤ 288 }
-        requires short { specs.AllLe 15 lengths.now × specs.AllLe 15 back_lengths.now }
-        ensures kept { specs.Kept self.new }
-        ensures allowed { result ≡ (specs.literals_do lengths.now && specs.distances_do back_lengths.now) }
-        ensures ready { result ≡ true → specs.ReadyFor self.new lengths.now back_lengths.now }
-    {
+    pub fn set(&mut self, lengths: &[u8], back_lengths: &[u8], bits: usize) -> bool {
         let (code, back) = (&mut self.main.code, &mut self.back.code);
         code.set(lengths);
         back.set(back_lengths);
@@ -301,9 +239,7 @@ impl Tables {
         true
     }
 
-    pub fn fixed(size: usize) -> Tables
-        ensures { specs.IsFixed result }
-    {
+    pub fn fixed(size: usize) -> Tables {
         let mut tables = Tables::new(size);
         tables.set(fixed_lengths(), fixed_distances(), tables.most);
         tables
