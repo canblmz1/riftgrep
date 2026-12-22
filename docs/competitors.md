@@ -44,7 +44,7 @@ everywhere, and accepts grep's options but for `-r`, `-R`, `-Z` and a few others
 - What comes before the damage in a broken file is still searched.
 - `-L` succeeds if a line was selected, as in GNU grep since 3.5, and not if a file was listed.
 - `-l` and `-L` win over `-c`. With `-m 0`, or `-v` and an empty pattern, nothing is read or printed, and the status is 1.
-  Only `-L` still opens the files and names those that it can read.
+  Only `-L` still opens the files and names those that it can read, and `--json` with `-v` and an empty pattern still has its summary.
 - "binary file matches" goes to standard error, and `-s` doesn't hide it.
 
 `tests/cli/differential.py --zgrep` compares RiftGrep with zgrep on random files and options, and with grep if no file is
@@ -66,6 +66,7 @@ compressed.
 - There are no times: `elapsed` and `elapsed_total` are missing.
 - A file is always searched as text, so `binary_offset` is `null`. A byte order mark isn't removed, and UTF-16 isn't converted.
 - With `-q`, nothing is printed, while ripgrep prints the summary.
+- With `-m`, `bytes_searched` ends after the last line that was taken. ripgrep's does too, but not with `-v`, where it depends on its buffers.
 
 `tests/cli/differential.py --rg` compares all else with ripgrep 16.0.0, on random files and options. Versions before 15 leave files without a match
 out of the summary.

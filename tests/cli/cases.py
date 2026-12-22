@@ -128,6 +128,7 @@ def main():
         check("-m|0|ERROR|a.gz|missing", b"", 1)
         check("--json|-m|0|ERROR|a.gz|missing", b"", 1)
         check("-L|-m|0|ERROR|a.gz|missing", b"a.gz\n", 2, b"missing")
+        check("--json|-v||a.gz", None, 1, test=lambda it: json.loads(it)["data"]["stats"]["bytes_searched"] == len(TEXT))
         check("-q|--json|ERROR|a.gz", b"")
         check("-q|--json|NOWHERE|a.gz", b"", 1)
         check("--json|-c|x|a.gz", b"", 2, b"can't be used with")

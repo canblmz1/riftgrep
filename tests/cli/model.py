@@ -43,7 +43,7 @@ class Case:
     def expected(self):
         flags, output, matched, failed = self.flags, [], False, False
         json_total = {"searches": 0, "searches_with_match": 0, "bytes_searched": 0, "bytes_printed": None, "matched_lines": 0, "matches": 0}
-        if (self.most == 0 or "-v" in flags and b"" in self.patterns) and "-L" not in flags:
+        if (self.most == 0 or "-v" in flags and b"" in self.patterns and "--json" not in flags) and "-L" not in flags:
             return b"", 1
         for name, contents, is_bad in self.files:
             failed |= is_bad
