@@ -48,6 +48,14 @@ a rustc build, newest versions of the other tools, 128 MB of generated log and t
 | `github` | 505 ms | 823 ms | 585 ms |
 | Processor time for `github` | 505 ms | 969 ms | 2,020 ms |
 
+A second run landed on another processor, an EPYC 9V45. The order is the same, and the gaps are wider:
+
+| File | riftgrep, 1 thread | igzip \| grep, 2 processes | rapidgzip -P4 \| grep |
+|---|---:|---:|---:|
+| `large` | 53 ms | 126 ms | 104 ms |
+| `wikipedia` | 132 ms | 299 ms | 199 ms |
+| `github` | 297 ms | 596 ms | 399 ms |
+
 Decoding takes most of the one thread's time, so a second thread for the rest could save a quarter at best, and would cost a copy between caches. It
 isn't worth its complexity. rapidgzip decodes one file on many threads, and with more than these four it should win. That is on the roadmap, and
 in the README's limitations.

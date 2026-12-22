@@ -54,6 +54,10 @@ def tools(riftgrep, cores):
         f"rg -z -j{cores}": (cores, f"rg -z -F -H --no-heading --no-ignore -N {{o}} -j{cores} -e {{p}} {{f}}", "rg"),
         "ugrep -z -J1": (1, "ugrep -z -F -H {o} -J1 -e {p} {f}", "ugrep"),
         f"ugrep -z -J{cores}": (cores, f"ugrep -z -F -H {{o}} -J{cores} -e {{p}} {{f}}", "ugrep"),
+        # What one would use for text that isn't compressed.
+        "grep": (1, "grep -F -H {o} -e {p} {f}", "grep"),
+        "rg": (1, "rg -F -H --no-heading --no-ignore -N {o} -j1 -e {p} {f}", "rg"),
+        "ugrep": (1, "ugrep -F -H {o} -J1 -e {p} {f}", "ugrep"),
     }
 
 
@@ -76,6 +80,8 @@ def command_for(template, workload, files, shown=False):
     if folder in ("mixed", "plain") and ("igzip" in template or "rapidgzip" in template):
         return None
     if "xargs" in template and len(files) == 1:
+        return None
+    if folder != "plain" and template.startswith(("grep ", "rg -F", "ugrep -F")):
         return None
     # Small enough for the processes to end at about the same time, and large enough for few of them.
     share = max(1, len(files) // (8 * os.cpu_count()))

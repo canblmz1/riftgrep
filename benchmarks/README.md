@@ -42,7 +42,7 @@ to `manifest.json`. `run.py` checks them before it starts, and searches those fi
 |---|---|
 | `small` | 5,000 logs of 4 to 13 KB |
 | `rotated` | 32 logs of 8 MB |
-| `large`, `large-fast`, `plain` | One log of 256 MB: compressed with level 6, with level 1, and not at all. The last isn't what RiftGrep is for, so it is a good place for it to lose. |
+| `large`, `large-fast`, `plain` | One log of 256 MB: compressed with level 6, with level 1, and not at all. The last isn't what RiftGrep is for, so it is a good place for it to lose. There, `grep`, `rg` and `ugrep` run without `-z` too. |
 | `mixed` | 16 logs of 8 MB, half of them not compressed |
 | `long-lines` | 128 MB of JSON in lines of about 1 MB |
 | `utf8` | 64 MB of Turkish and Chinese words |
