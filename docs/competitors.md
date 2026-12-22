@@ -67,4 +67,5 @@ compressed.
 - A file is always searched as text, so `binary_offset` is `null`. A byte order mark isn't removed, and UTF-16 isn't converted.
 - With `-q`, nothing is printed, while ripgrep prints the summary.
 
-`tests/cli/differential.py --rg` compares all else with ripgrep, on random files and options.
+`tests/cli/differential.py --rg` compares all else with ripgrep 16.0.0, on random files and options. Versions before 15 leave files without a match
+out of the summary.

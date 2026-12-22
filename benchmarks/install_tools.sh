@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# install_tools.sh PREFIX: installs the tools that RiftGrep is compared with, on Ubuntu, and prints their versions.
+# install_tools.sh PREFIX [TOOL..]: installs the tools that RiftGrep is compared with, on Ubuntu, and prints their versions.
+# The tools are rg, rapidgzip and ugrep, and all of them if none is named.
 #
 # Distributions ship old versions of the fast ones, so these are the newest releases as of 2026-12-22: the binaries that ripgrep
 # and rapidgzip publish, with their checksums, and ugrep built from the commit of its release.
 # grep, gzip and igzip are Ubuntu's.
 set -euo pipefail
 prefix=$(realpath -m "${1:?a folder to install to}")
+shift
+tools=${*:-rg rapidgzip ugrep}
 work=$(mktemp -d)
 mkdir -p "$prefix/bin"
 
@@ -20,7 +23,7 @@ packages() {
     sudo apt-get install -yq isal time g++ make zlib1g-dev libpcre2-dev libbz2-dev liblzma-dev
 } > /dev/null
 
-ripgrep() {
+rg() {
     local name=ripgrep-16.0.0-x86_64-unknown-linux-gnu
     fetch "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/$name.tar.gz" \
         165451eaf35f977c0bd6cff1fb93e4fcce0ebd87e90a4b5e976507baf50f4a03 rg.tar.gz
@@ -47,9 +50,8 @@ ugrep() {
         || { tail -n 40 "$work/ugrep.log"; return 1; }
 }
 
-packages
-ripgrep & one=$!
-rapidgzip & two=$!
-ugrep & three=$!
-wait $one; wait $two; wait $three
-for tool in rg rapidgzip ugrep; do "$prefix/bin/$tool" --version | head -n 1; done
+[ "$tools" = rg ] || packages
+running=()
+for tool in $tools; do "$tool" & running+=($!); done
+for one in "${running[@]}"; do wait "$one"; done
+for tool in $tools; do "$prefix/bin/$tool" --version | head -n 1; done

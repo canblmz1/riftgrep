@@ -4,7 +4,7 @@
 
 Runs riftgrep on random gzip and plain files with random options, and compares its output and status with
 model.py's. With --zgrep, it also compares those that zgrep supports with zgrep. With --rg, all runs print JSON, and are
-also compared with ripgrep.
+also compared with ripgrep, which has to be 15 or newer. Older ones left files without a match out of the summary.
 """
 import argparse, concurrent.futures, gzip, json, os, pathlib, random, subprocess, sys, tempfile, zlib
 from model import Case, same
@@ -36,7 +36,7 @@ def contents(rng, returns):
 
 
 def events_of(output):
-    """ripgrep's JSON, without times, and with the summary's keys as in the other lines."""
+    """The events of --json, without the times that only ripgrep has."""
     events = [json.loads(line) for line in output.splitlines()]
     for event in events:
         event["data"].pop("elapsed_total", None)
@@ -58,11 +58,12 @@ def round_of(seed, folder, binary, against):
             name += b".gz"
         (folder / name.decode()).write_bytes(packed)
         files.append((name, data, False)); names.append(name)
-    words = [word for word in WORDS if word != b"\xff\xfe"] if os.name == "nt" or with_zgrep else WORDS
+    # ripgrep takes no pattern that isn't UTF-8.
+    words = [word for word in WORDS if word != b"\xff\xfe"] if os.name == "nt" or against else WORDS
     patterns = []
     for _ in range(rng.choice([1, 1, 1, 2, 3])):
         word = rng.choice(words)
-        if not with_zgrep and os.name != "nt" or word.isascii():
+        if not against and os.name != "nt" or word.isascii():
             word = word[rng.randrange(len(word)):] if rng.randrange(3) == 0 else word
         patterns.append(word + b" " + rng.choice(words) if rng.randrange(6) == 0 else word)
     if rng.randrange(40) == 0:

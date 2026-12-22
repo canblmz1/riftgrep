@@ -13,16 +13,16 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 pub count-append : (byte : ℕ) (s t : List ℕ) → count byte (s ++ t) ≡ count byte s + count byte t
-count-append _ [] _ = refl
+count-append _ [] _ = omega
 count-append byte (x ∷ s) t = omega only (count-append byte s t)
 
 pub count-le : (byte : ℕ) (s : List ℕ) → count byte s ≤ length s
 count-le _ [] = omega
-count-le byte (x ∷ s) = split (eqb x byte)
+count-le byte (x ∷ s) = split (count-le byte s) (eqb x byte)
   where
-    split : (bit : Bool) → cond bit 1 0 + count byte s ≤ suc (length s)
-    split true = omega only (count-le byte s)
-    split false = omega only (count-le byte s)
+    split : count byte s ≤ length s → (bit : Bool) → cond bit 1 0 + count byte s ≤ suc (length s)
+    split others true = omega only others
+    split others false = omega only others
 
 -- The count up to `at`, and then up to `at + more`.
 pub count_more : (byte : ℕ) (text : List ℕ) (from at more : ℕ)
@@ -75,7 +75,7 @@ one_byte byte text at other i low high found =
 pub equal_marks : (byte lanes : ℕ) (xs : List ℕ)
     → length xs ≤ lanes
     → zip_with eqb xs (replicate lanes byte) ≡ marks byte xs
-unfolding zip_with
+unfolding zip_with replicate
 equal_marks _ _ [] _ = refl
 equal_marks byte zero (_ ∷ _) few = absurd (omega only few)
 equal_marks byte (suc lanes) (x ∷ xs) few = ap (λ rest. eqb x byte ∷ rest) (equal_marks byte lanes xs (omega only few))

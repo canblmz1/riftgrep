@@ -16,7 +16,7 @@ from native.List use
     length-take_of_le, lengths, take
 from native.Nat use div-add-mod, div-div-eq-div-mul, mod-lt, pow-suc, pow-succ'
 from std.Bool use Bool, cond, false, true
-from std.List use List, [], map, ◌∷◌
+from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- Single bits
