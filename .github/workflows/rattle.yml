@@ -75,6 +75,7 @@ jobs:
       matrix:
         include:
           - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
+          - { name: more than 4 GiB, run: "python3 tests/cli/large.py $B/riftgrep" }
           - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 4000 --seed $SEED" }
           - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
           - { name: against ripgrep, run: "bash benchmarks/install_tools.sh /tmp/tools rg && PATH=/tmp/tools/bin:$PATH python3 tests/cli/differential.py $B/riftgrep --rounds 600 --seed 9 --rg" }

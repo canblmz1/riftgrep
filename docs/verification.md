@@ -54,6 +54,7 @@ on the same commit, and makes no draft if that fails.
 | Test | Compares with |
 |---|---|
 | `tests/cli/cases.py` | Expected output, written by hand |
+| `tests/cli/large.py` | Known places and counts in gzip streams of more than 4 GiB of text, damaged trailers after them, and a limit of 16 MiB of memory |
 | `tests/cli/differential.py` | A model in Python, with random files and options. In separate runs also zgrep, GNU grep if no file is compressed, and ripgrep for `--json` |
 | `tests/kernels`, `find`, `lines`, `crc` | Simple loops, on random inputs of all alignments |
 | `tests/kernels/decoder.sh` | Python's zlib: the length, CRC-32 and outcome for files of many kinds and for 1,000 damaged ones, with the input in parts of 1 byte up to all of it, and windows from 33,090 bytes. Then many more damaged files, for which only crashes count |
