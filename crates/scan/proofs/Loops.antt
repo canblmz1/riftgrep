@@ -1,0 +1,81 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each turn of a kernel's loop adds to what is known.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.scan.specs use Free, count, marks
+from native.Bool use eqb
+from native.List use drop, drop-drop, drop-eq-get_or-cons, get_or, length, replicate, take, take-add
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub count-append : (byte : ℕ) (s t : List ℕ) → count byte (s ++ t) ≡ count byte s + count byte t
+count-append _ [] _ = refl
+count-append byte (x ∷ s) t = omega only (count-append byte s t)
+
+pub count-le : (byte : ℕ) (s : List ℕ) → count byte s ≤ length s
+count-le _ [] = omega
+count-le byte (x ∷ s) = split (eqb x byte)
+  where
+    split : (bit : Bool) → cond bit 1 0 + count byte s ≤ suc (length s)
+    split true = omega only (count-le byte s)
+    split false = omega only (count-le byte s)
+
+-- The count up to `at`, and then up to `at + more`.
+pub count_more : (byte : ℕ) (text : List ℕ) (from at more : ℕ)
+    → from ≤ at
+    → count byte (take (at + more - from) (drop from text))
+      ≡ count byte (take (at - from) (drop from text)) + count byte (take more (drop at text))
+count_more byte text from at more low =
+    let done = at - from in
+    let sum : at + more - from ≡ done + more = omega only low in
+    let place : from + done ≡ at = omega only low in
+    ap (λ n. count byte (take n (drop from text))) sum
+    ∙ ap (count byte) (take-add done more (drop from text))
+    ∙ count-append byte (take done (drop from text)) (take more (drop done (drop from text)))
+    ∙ ap (λ rest. count byte (take done (drop from text)) + count byte (take more rest))
+        (drop-drop done from text ∙ ap (λ n. drop n text) place)
+
+pub count_one : (byte : ℕ) (text : List ℕ) (at : ℕ)
+    → at < length text
+    → count byte (take 1 (drop at text)) ≡ cond (eqb (get_or text at 0) byte) 1 0
+count_one byte text at inside =
+    ap (λ rest. count byte (take 1 rest)) (drop-eq-get_or-cons text at 0 inside) ∙ omega
+
+pub nowhere : (byte : ℕ) (text : List ℕ) (at : ℕ) → Free byte text at at
+nowhere byte text at i low high = absurd (omega only (low, high))
+
+before_or_after : (i middle : ℕ) → (i < middle) ⊎ (middle ≤ i)
+before_or_after _ zero = inr omega
+before_or_after zero (suc _) = inl omega
+before_or_after (suc i) (suc middle) = elim (before_or_after i middle) [
+    | inl less ↦ inl (omega only less)
+    | inr more ↦ inr (omega only more)
+  ]
+
+pub join : (byte : ℕ) (text : List ℕ) (from middle to : ℕ)
+    → Free byte text from middle
+    → Free byte text middle to
+    → Free byte text from to
+join byte text from middle to before after i low high found =
+    elim (before_or_after i middle) [
+      | inl less ↦ before i low less found
+      | inr more ↦ after i more high found
+    ]
+
+pub one_byte : (byte : ℕ) (text : List ℕ) (at : ℕ) → (get_or text at 0 ≡ byte → ⊥) → Free byte text at (at + 1)
+one_byte byte text at other i low high found =
+    let same : i ≡ at = omega only (low, high) in
+    other (ap (λ p. get_or text p 0) (sym same) ∙ found)
+
+-- What comparing a vector with one byte in all lanes gives.
+pub equal_marks : (byte lanes : ℕ) (xs : List ℕ)
+    → length xs ≤ lanes
+    → zip_with eqb xs (replicate lanes byte) ≡ marks byte xs
+unfolding zip_with
+equal_marks _ _ [] _ = refl
+equal_marks byte zero (_ ∷ _) few = absurd (omega only few)
+equal_marks byte (suc lanes) (x ∷ xs) few = ap (λ rest. eqb x byte ∷ rest) (equal_marks byte lanes xs (omega only few))

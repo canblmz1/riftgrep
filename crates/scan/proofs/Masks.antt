@@ -34,7 +34,7 @@ quotient_one : (n power : ℕ) → power ≤ n → n < 2 * power → n / power �
 quotient_one n zero _ below = absurd (omega only below)
 quotient_one n (suc power) above below =
     let whole = div-add-mod n (suc power) in
-    let rest = mod-lt n (suc power) omega in
+    let rest : n % suc power < suc power = mod-lt n omega in
     grind only (whole, rest, above, below)
 
 highest_set : (n : ℕ) → 0 < n → test_bit n (log2 n) ≡ true
@@ -47,7 +47,6 @@ above_highest : (n k : ℕ) → log2 n < k → test_bit n k ≡ false
 above_highest n k above = test_bit_of_lt-two-pow (suc (log2 n)) n k (lt-log2_self n) (omega only above)
 
 -- ---- Lanes
-
 
 -- The bit at `k` tells whether the byte `k` places after `at` is the one that is looked for.
 lane : (byte : ℕ) (text : List ℕ) (at k : ℕ)
@@ -146,23 +145,23 @@ ones_of_mask : (byte width : ℕ) (block : List ℕ)
     → count_ones width (bitmask (marks byte block)) ≡ count byte block
 ones_of_mask byte width [] _ = count_ones-zero width
 ones_of_mask byte zero (_ ∷ _) few = absurd (omega only few)
-ones_of_mask byte (suc width) (x ∷ rest) few = split (eqb x byte)
+ones_of_mask byte (suc width) (x ∷ rest) few =
+    split (ones_of_mask byte width rest (omega only few)) (eqb x byte)
   where
-    split : (bit : Bool)
+    split : count_ones width (bitmask (marks byte rest)) ≡ count byte rest
+        → (bit : Bool)
         → count_ones (suc width) (cond bit 1 0 + 2 * bitmask (marks byte rest))
           ≡ cond bit 1 0 + count byte rest
-    split true =
+    split others true =
         let n = bitmask (marks byte rest) in
         let half : (1 + 2 * n) / 2 ≡ n = omega in
         let low : (1 + 2 * n) % 2 ≡ 1 = omega in
-        omega only (from_lowest width (1 + 2 * n), low, ap (count_ones width) half,
-          ones_of_mask byte width rest (omega only few))
-    split false =
+        omega only (from_lowest width (1 + 2 * n), low, ap (count_ones width) half, others)
+    split others false =
         let n = bitmask (marks byte rest) in
         let half : (0 + 2 * n) / 2 ≡ n = omega in
         let low : (0 + 2 * n) % 2 ≡ 0 = omega in
-        omega only (from_lowest width (0 + 2 * n), low, ap (count_ones width) half,
-          ones_of_mask byte width rest (omega only few))
+        omega only (from_lowest width (0 + 2 * n), low, ap (count_ones width) half, others)
 
 pub ones : (byte : ℕ) (text : List ℕ) (at : ℕ)
     → count_ones 64 (bitmask (marks byte (take 32 (drop at text)))) ≡ count byte (take 32 (drop at text))
