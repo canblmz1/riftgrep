@@ -1,0 +1,85 @@
+# Tries our code on an unfinished compiler, to find mistakes hours before the bootstrap ends. Nothing that this builds is
+# measured or released: rattle.yml does that, with the final compiler only.
+#
+# Stage 1 gives a compiler with no optimizer and no prover. Stages 2 to 4 give the full one.
+name: Early build
+on:
+  workflow_dispatch:
+    inputs:
+      toolchain_run: { type: string, required: true }
+      artifact: { type: string, default: checkpoint-1 }
+      stage: { type: choice, options: ["1", "2", "3", "4"], default: "1" }
+concurrency: { group: early, cancel-in-progress: true }
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE: /home/runner/work/rattle-src
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [riftgrep, kernels]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Take the compiler
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          bash toolchain/fetch.sh "$SOURCE"
+          name=rattle; [ ${{ inputs.stage }} = 1 ] && name=bootstrap
+          gh run download ${{ inputs.toolchain_run }} -R ${{ github.repository }} -n ${{ inputs.artifact }} -D /tmp/checkpoint
+          tar -I 'zstd -T0' -xpf /tmp/checkpoint/checkpoint.tar.zst -C / "${SOURCE#/}/rattle/build/stage${{ inputs.stage }}/$name"
+          rm -rf /tmp/checkpoint
+          install "$SOURCE/rattle/build/stage${{ inputs.stage }}/$name" "$SOURCE/rattle/build/rattle"
+          sha256sum "$SOURCE/rattle/build/rattle"
+      - name: Build with the full compiler
+        if: inputs.stage != '1'
+        run: time PROGRAM=${{ matrix.program }} bash tools/build.sh "$SOURCE" "out/${{ matrix.program }}" ${{ inputs.stage != '2' && '-O3 --whole-program' || '' }}
+      # The steps of upstream's bootstrap/steps.sh, since stage 1 has no `build` command.
+      - name: Build step by step
+        if: inputs.stage == '1'
+        run: |
+          compiler=$SOURCE/rattle/build/rattle lib=$SOURCE/rattle/library zlib=third_party/rattle-zlib work=/tmp/work
+          mkdir -p "$work" out
+          jobs=()
+          step() { "$compiler" "$2" --library-crates core,os,access,heap,global,alloc,std --crate-name "$1" --output "$work/$1.$2" "${@:3}"; }
+          crate() { # NAME ROOT DEPENDENCY..
+            local options=() dependency
+            for dependency in "${@:3}"; do
+              options+=(--interface "$work/$dependency.interface" --codegen-interface "$work/$dependency.codegen-interface")
+            done
+            echo "  $1 $(date -u +%H:%M:%S)"
+            step "$1" object "${options[@]}" --baseline "$2" & jobs+=($!)
+            step "$1" interface "${options[@]}" "$2"
+            step "$1" codegen-interface "${options[@]}" "$2"
+          }
+          crate core "$lib/core/src/lib.rt"
+          crate os "$lib/os/src/lib.rt" core
+          crate access "$lib/access/src/lib.rt" core os
+          crate heap "$lib/heap/src/lib.rt" core access os
+          crate global "$lib/global/src/lib.rt" core
+          crate alloc "$lib/alloc/src/lib.rt" core global
+          crate std "$lib/std/src/lib.rt" core access alloc global heap os
+          crate bytes $zlib/bytes/src/lib.rt core std
+          crate common $zlib/common/src/lib.rt core std bytes
+          crate inflate $zlib/inflate/src/lib.rt core std bytes common
+          crate gunzip crates/gunzip/src/lib.rt core std bytes inflate
+          crate scan crates/scan/src/lib.rt core std
+          root=crates/riftgrep/src/main.rt; [ ${{ matrix.program }} = kernels ] && root=tests/kernels/src/main.rs
+          crate ${{ matrix.program }} "$root" core std gunzip scan
+          for job in "${jobs[@]}"; do wait "$job"; done
+          step ${{ matrix.program }} link --unproved "$work"/*.object
+          install "$work/${{ matrix.program }}.link" "out/${{ matrix.program }}"
+      - run: ls -l out && sha256sum out/*
+      - uses: actions/upload-artifact@v7
+        with: { name: "early-${{ matrix.program }}", path: out, retention-days: 3 }
+      - name: Test
+        run: |
+          if [ ${{ matrix.program }} = kernels ]; then
+            out/kernels find 1 50000 && out/kernels lines 1 50000 && out/kernels crc 1 2000
+          else
+            python3 tests/cli/cases.py out/riftgrep && python3 tests/cli/differential.py out/riftgrep --rounds 300 --seed 1
+          fi
