@@ -91,7 +91,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: rattle-build-riftgrep, path: /tmp/bin }
-      - run: chmod +x /tmp/bin/riftgrep && sudo apt-get update -q && sudo apt-get install -yq ripgrep ugrep isal time
+      - run: chmod +x /tmp/bin/riftgrep && bash benchmarks/install_tools.sh /tmp/tools && echo /tmp/tools/bin >> "$GITHUB_PATH"
       - run: python3 benchmarks/generate_datasets.py /tmp/data --scale ${{ inputs.scale }} --public
       - run: python3 benchmarks/run.py /tmp/data /tmp/bin/riftgrep /tmp/results/warm.json --rounds 10 --label "warm cache"
       - run: python3 benchmarks/run.py /tmp/data /tmp/bin/riftgrep /tmp/results/cold.json --rounds 5 --cold --only small-sparse,rotated-sparse,large-sparse --label "cold cache"

@@ -48,7 +48,18 @@ that four vectors can be folded at once.
 The first version kept a header until it was complete, so an endless file name in a header took endless memory. Found in review
 before any release. The header is now parsed field by field, and its checksum is verified on the way.
 
-## 9. rustc as a second compiler for tests
+## 9. A rule for binary files that doesn't depend on buffers
+
+First a file was binary if a zero byte came before the end of the part of the window that had the match, so the answer changed
+with the size of the window and with what a pipe gave at once. Now it is binary if there is a zero byte in its first 64 KiB, or in
+a line that would be printed.
+
+## 10. Benchmarks don't write to /dev/null
+
+GNU grep and ugrep notice when their output goes there and stop at the first match. The first development measurements had ugrep
+"search" 128 MB in 5 ms. Output now goes to a file in memory, for all tools alike.
+
+## 11. rustc as a second compiler for tests
 
 Found bugs count more than purity: the same sources under rustc, with overflow checks, found a stale position between
 members on the first fuzzing run. Results of that build are never published as RiftGrep's.

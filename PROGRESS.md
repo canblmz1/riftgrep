@@ -24,5 +24,9 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 - Replaced the CRC's tables with folding.
 - Wrote the command line, a reference model in Python, and tests against the model and against zgrep. All agree, but for the
   differences that docs/competitors.md lists.
-- An independent review and our own found that a header with an endless name took endless memory. Headers are now parsed piece by
-  piece.
+- Our own review found that a header with an endless name took endless memory. Headers are now parsed piece by piece.
+- A review by another model (OpenAI's Codex CLI) had 26 findings. Most were real: a wrong status for `-L`, a rule for binary files that
+  depended on the window, searches of a pipe that waited longer than needed, and an endless loop if the input was also the output.
+  All were fixed or are listed in docs/competitors.md as differences.
+- The first development benchmark was wrong, since GNU grep and ugrep stop early when they write to /dev/null. Its results were
+  thrown away.

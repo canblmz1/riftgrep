@@ -10,7 +10,8 @@ import collections, hashlib, os, pathlib, shutil, subprocess, sys
 
 def summary(command, data):
     run = subprocess.run(["bash", "-c", command], cwd=data, capture_output=True)
-    lines = sorted(it for it in run.stdout.split(b"\n") if it and not it.endswith(b".gz:0") and not it.endswith(b":0"))
+    is_count = " -c " in command
+    lines = sorted(it for it in run.stdout.split(b"\n") if it and not (is_count and it.endswith(b":0")))
     return hashlib.sha256(b"\n".join(lines)).hexdigest(), len(lines), run.stderr[:200].decode(errors="replace")
 
 

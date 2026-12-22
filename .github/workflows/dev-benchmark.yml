@@ -15,11 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install the other tools
-        run: sudo apt-get update -q && sudo apt-get install -yq ripgrep ugrep isal time
+        run: bash benchmarks/install_tools.sh /tmp/tools && echo /tmp/tools/bin >> "$GITHUB_PATH"
       - name: Compile with rustc
         env: { RUSTC_BOOTSTRAP: 1, RUSTFLAGS: "-Ctarget-cpu=x86-64-v3" }
         run: python3 tools/as_rust.py /tmp/rs && cd /tmp/rs && cargo build --release
       - run: python3 benchmarks/generate_datasets.py /tmp/data --scale ${{ inputs.scale }} --public
-      - run: python3 benchmarks/run.py /tmp/data /tmp/rs/target/release/riftgrep /tmp/result.json --label "rustc build, not a result" --seconds 40 --only "${{ inputs.only }}"
+      - run: python3 benchmarks/run.py /tmp/data /tmp/rs/target/release/riftgrep /tmp/result.json --label "rustc build, not a result" --seconds 12 --only "${{ inputs.only }}"
       - uses: actions/upload-artifact@v7
         with: { name: dev-benchmark, path: /tmp/result.json, retention-days: 14 }

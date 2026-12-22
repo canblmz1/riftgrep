@@ -43,6 +43,7 @@ def tools(riftgrep, cores):
         "zgrep": (1, "zgrep -F -H {o} -e {p} {f}", "zgrep"),
         "gzip | grep": (1, each % "gzip -dcf", "gzip"),
         "igzip | grep": (1, each % "igzip -dc", "igzip"),
+        f"rapidgzip -P{cores} | grep": (cores, each % f"rapidgzip -dc -P {cores}", "rapidgzip"),
         "rg -z -j1": (1, "rg -z -F -H --no-heading --no-ignore -N {o} -j1 -e {p} {f}", "rg"),
         f"rg -z -j{cores}": (cores, f"rg -z -F -H --no-heading --no-ignore -N {{o}} -j{cores} -e {{p}} {{f}}", "rg"),
         "ugrep -z -J1": (1, "ugrep -z -F -H {o} -J1 -e {p} {f}", "ugrep"),
@@ -53,7 +54,7 @@ def tools(riftgrep, cores):
 def command_for(template, workload, data):
     folder, pattern, options, _ = WORKLOADS[workload]
     files = sorted(str(it.relative_to(data)) for it in (data / folder).rglob("*") if it.is_file())
-    if folder == "mixed" and "igzip" in template:
+    if folder == "mixed" and ("igzip" in template or "rapidgzip" in template):
         return None
     return template.replace("{o}", options).replace("{p}", shlex.quote(pattern)).replace("{f}", " ".join(map(shlex.quote, files)))
 
@@ -99,7 +100,7 @@ def machine():
     memory = int(open("/proc/meminfo").readline().split()[1])
     return {"cpu": info.get("model name"), "processors": os.cpu_count(), "memory_mib": memory >> 10, "kernel": platform.release(),
             "system": first_line("grep PRETTY_NAME /etc/os-release | cut -d'\"' -f2"),
-            "versions": {name: first_line(name + " --version") for name in ["grep", "gzip", "rg", "ugrep", "igzip", "bash", "python3"]
+            "versions": {name: first_line(name + " --version") for name in ["grep", "gzip", "rg", "ugrep", "igzip", "rapidgzip", "bash", "python3"]
                          if shutil.which(name)}}
 
 

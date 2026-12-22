@@ -42,14 +42,22 @@ everywhere, and accepts grep's options but for `-r`, `-R`, `-Z` and a few others
 - `file:line` for several files. The last line gets a newline if it has none. A carriage return is part of the line.
 - An empty pattern matches every line. A line can go across two members.
 - What comes before the damage in a broken file is still searched.
+- `-L` succeeds if a line was selected, as in GNU grep since 3.5, and not if a file was listed.
+- `-l` and `-L` win over `-c`. With `-m 0`, or `-v` and an empty pattern, nothing is read or printed.
+- "binary file matches" goes to standard error, and `-s` doesn't hide it.
 
-`tests/cli/differential.py --zgrep` compares both on random files and options.
+`tests/cli/differential.py --zgrep` compares RiftGrep with zgrep on random files and options, and with grep if no file is
+compressed.
 
 ## Where they differ on purpose
 
 | Case | zgrep | RiftGrep |
 |---|---|---|
 | Garbage after the last member | Searches it as text | Warns and ignores it, as gzip does |
-| `-v -c ''` | Prints nothing | Prints the count, 0 |
-| Files with zero bytes | GNU grep's heuristics, which depend on the locale | A zero byte before the end of the part that has the match |
+| What makes a file binary | GNU grep's heuristics, which also look at the encoding and at its buffers | A zero byte in the first 64 KiB, or in a line that would be printed |
+| `-m` on standard input | grep leaves the input after the last line it took | How much was read isn't defined |
+| Links in a directory | `grep -r` follows none, `-R` all | Follows none; those given as arguments are followed |
 | A pattern with regular expression syntax | Is one | Is an error without `-F` |
+
+`--json` has the form of `ripgrep --json`, but for two things: there are no times in it, and a file is always searched as
+text, so `binary_offset` is `null`. A byte order mark isn't removed, and UTF-16 isn't converted.

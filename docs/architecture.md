@@ -40,8 +40,9 @@ matches is never split into lines. Newlines are counted only for `-n` and `--jso
 
 ## Threads and order
 
-Each thread takes the next file from an atomic counter. The output is in the order of the files, whatever the number of
-threads, because of one rule: only the file whose turn it is may write.
+Each thread takes the next file from the walk, which lists a directory only when it gets there. So a large tree gives its first
+results early, and its paths aren't all in memory. The output is in the order of the files, whatever the number of threads,
+because of one rule: only the file whose turn it is may write.
 
 - A file that is searched before its turn leaves its output in a queue of at most 16 MiB.
 - One whose output grows past 1 MiB before its turn waits, and then writes directly.
@@ -50,6 +51,11 @@ The file whose turn it is always has a thread, since files are taken in order. S
 the threads and not by the output.
 
 One gzip stream is decoded by one thread. Decoding one stream on many cores, as rapidgzip does, is possible future work.
+
+## Streams
+
+From a pipe, more may take long to come. As soon as the window has a whole line, it is searched, and what was found is written
+at the end of the file or after 64 KiB. With `-q`, `-l` or `-m`, a search ends at the line that decides it, even if the pipe stays open.
 
 ## Damage
 

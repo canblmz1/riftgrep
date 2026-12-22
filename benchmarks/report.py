@@ -45,7 +45,7 @@ def table(name, entry):
 
 def chart(result, names):
     """One panel for each workload, with its own scale from 0. Shorter is better."""
-    row, left, width, right = 24, 132, 760, 74
+    row, left, width, right = 24, 160, 760, 74
     parts, y = [], 24
     for name in names:
         entry = result["workloads"][name]
