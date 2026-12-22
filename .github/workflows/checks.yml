@@ -42,6 +42,7 @@ jobs:
           - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
           - { name: checksum, run: "$B/kernels crc $SEED 20000" }
           - { name: decoder, run: "bash tests/kernels/decoder.sh $B/kernels $SEED" }
+          - { name: packaging, run: "bash tests/packages.sh $B/riftgrep" }
     name: "test: ${{ matrix.name }}"
     steps:
       - uses: actions/checkout@v7

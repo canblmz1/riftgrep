@@ -30,11 +30,8 @@ jobs:
         run: bash tools/package.sh "$SOURCE" /tmp/one/riftgrep dist
       - name: Install the packages as a user would, and test what is installed
         run: |
-          tar -xzf dist/riftgrep-*-x86_64-linux.tar.gz -C /tmp
-          cmp /tmp/riftgrep-*-x86_64-linux/riftgrep /tmp/one/riftgrep
-          sudo dpkg -i dist/riftgrep_*_amd64.deb
-          python3 tests/cli/cases.py /usr/bin/riftgrep
-          python3 tests/cli/differential.py /usr/bin/riftgrep --rounds 1000 --seed ${{ github.run_number }}
+          bash tests/packages.sh /tmp/one/riftgrep
+          python3 tests/cli/differential.py /tmp/one/riftgrep --rounds 1000 --seed ${{ github.run_number }}
       - uses: actions/upload-artifact@v7
         with: { name: release, path: dist }
   draft:
