@@ -23,6 +23,7 @@ The compiler comes first, and takes hours. It needs 12 cores and 32 GiB to take 
 git clone https://github.com/canblmz1/riftgrep && cd riftgrep
 bash toolchain/fetch.sh ../rattle-src
 bash toolchain/bootstrap.sh ../rattle-src antt stage1 stage2 stage3 stage4
+(cd ../rattle-src/rattle/build && sha256sum -c "$OLDPWD/toolchain/SHA256SUMS")   # the compiler that others got from the same sources
 bash tools/build.sh ../rattle-src build/riftgrep -O3 --whole-program
 python3 tests/cli/cases.py build/riftgrep
 ```

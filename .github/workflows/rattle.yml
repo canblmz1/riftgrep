@@ -9,7 +9,7 @@ on:
       scale: { type: string, default: "100" }
   push:
     branches: [main]
-    paths: ["crates/**", "third_party/**", "tools/build.sh", "tests/**", ".github/workflows/rattle.yml"]
+    paths: ["crates/**", "third_party/**", "tools/build.sh", "tests/**", "toolchain/REVISION", ".github/workflows/rattle.yml"]
 concurrency: { group: "rattle-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
       - id: key
         run: echo "key=rattle-$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
       - id: cache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}" }
       - name: Take the compiler from a run of Toolchain
         if: steps.cache.outputs.cache-hit != 'true' && inputs.toolchain_run != ''
@@ -36,11 +36,16 @@ jobs:
         run: |
           gh run download ${{ inputs.toolchain_run }} -R ${{ github.repository }} -n ${{ inputs.artifact }} -D /tmp/checkpoint
           tar -I 'zstd -T0' -xpf /tmp/checkpoint/checkpoint.tar.zst -C / "${SOURCE#/}/rattle/build/rattle"
+          sha256sum "$SOURCE/rattle/build/rattle"
+          (cd "$SOURCE/rattle/build" && sha256sum -c "$GITHUB_WORKSPACE/toolchain/SHA256SUMS")
+      - if: steps.cache.outputs.cache-hit != 'true' && inputs.toolchain_run != ''
+        uses: actions/cache/save@v6
+        with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}" }
       - id: look
         run: |
           file="$SOURCE/rattle/build/rattle"
           if [ -x "$file" ]; then sha256sum "$file"; echo "ready=true" >> "$GITHUB_OUTPUT"
-          else echo "::notice::no compiler yet, so nothing was built"; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+          else echo "::warning::no compiler yet, so nothing was built"; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
   build:
     needs: compiler
     if: needs.compiler.outputs.ready == 'true'
@@ -72,6 +77,7 @@ jobs:
           - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
           - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 4000 --seed $SEED" }
           - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
+          - { name: against ripgrep, run: "sudo apt-get install -y ripgrep > /dev/null && rg --version && python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 9 --rg" }
           - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
           - { name: checksum, run: "$B/kernels crc $SEED 20000" }
           - { name: decoder, run: "bash tests/kernels/decoder.sh $B/kernels $SEED" }

@@ -12,7 +12,8 @@ use crate::pool::{LONG, Output};
 use crate::reader::{Buffers, Reader};
 use crate::walk::Source;
 
-/// A file is binary if it has a zero byte among so many of its first ones, or in a line that would be printed.
+/// A file is binary if it has a zero byte among so many of its first ones, or in a line that would be printed. For a pipe,
+/// only the lines count, since how much of it is there at first is a matter of luck.
 const BINARY_START: u64 = 1 << 16;
 
 /// What was found in a file so far.
@@ -40,6 +41,8 @@ pub struct Outcome {
     pub lines: u64,
     pub matches: u64,
     pub bytes: u64,
+    pub printed: u64,
+    pub was_opened: bool,
     pub failed: bool,
 }
 
@@ -58,7 +61,7 @@ pub fn search(
             if !options.is_silent {
                 complain(&format!("{}: {error}", name()));
             }
-            return Outcome { lines: 0, matches: 0, bytes: 0, failed: true };
+            return Outcome { lines: 0, matches: 0, bytes: 0, printed: 0, was_opened: false, failed: true };
         }
     };
     let mut search = Search {
@@ -86,18 +89,30 @@ pub fn search(
         search.window_moved(dropped);
         places.forget();
         let text = reader.text();
-        search.look_for_binary(text, at);
+        if !reader.is_stream {
+            search.look_for_binary(text, at);
+        }
         // A line that isn't whole waits for the rest.
         let to = if reader.is_over { text.len() } else { line_start(text, at, text.len()) };
-        wants_more = search.part(text, at, to, &mut places, output);
-        if options.numbers_lines || options.mode == Mode::Json {
-            search.count_to(text, to);
+        match search.part(text, at, to, &mut places, output) {
+            Some(end) => {
+                wants_more = false;
+                at = end;
+            }
+            None => {
+                if options.numbers_lines || options.mode == Mode::Json {
+                    search.count_to(text, to);
+                }
+                at = to;
+            }
         }
-        at = to;
+        if reader.is_stream {
+            output.flush_if_next();
+        }
     }
 
     let bytes = search.offset + at as u64;
-    search.finish(bytes, output);
+    let printed = search.finish(bytes, output);
     if search.is_binary && search.selected > 0 {
         complain(&format!("{}: binary file matches", name()));
     }
@@ -108,7 +123,14 @@ pub fn search(
             complain(&format!("{}: {note}", name()));
         }
     }
-    Outcome { lines: search.selected, matches: search.matches, bytes, failed: reader.problem.is_some() }
+    Outcome {
+        lines: search.selected,
+        matches: search.matches,
+        bytes,
+        printed,
+        was_opened: true,
+        failed: reader.problem.is_some(),
+    }
 }
 
 impl Search<'_> {
@@ -149,8 +171,15 @@ impl Search<'_> {
         self.clean < end
     }
 
-    /// Searches the lines of `text[at..to]`, and says whether to go on after them.
-    fn part(&mut self, text: &[u8], mut at: usize, to: usize, places: &mut Needles<'_>, output: &mut Output<'_>) -> bool {
+    /// Searches the lines of `text[at..to]`. If the search ends there, it gives the place after the last line that it took.
+    fn part(
+        &mut self,
+        text: &[u8],
+        mut at: usize,
+        to: usize,
+        places: &mut Needles<'_>,
+        output: &mut Output<'_>,
+    ) -> Option<usize> {
         while at < to {
             let place = places.find(text, at, to).map(|(place, _)| place);
             if self.options.is_inverted {
@@ -162,23 +191,23 @@ impl Search<'_> {
                 while at < stop {
                     let end = line_end(text, at, stop);
                     if !self.select(text, at, end, to, output) {
-                        return false;
+                        return Some((end + 1).min(to));
                     }
                     at = end + 1;
                 }
-                let Some(place) = place else { return true };
+                let Some(place) = place else { return None };
                 at = line_end(text, place, to) + 1;
             } else {
-                let Some(place) = place else { return true };
+                let Some(place) = place else { return None };
                 let end = line_end(text, place, to);
                 let start = if self.prints_lines() { line_start(text, at, place) } else { at };
                 if !self.select(text, start, end, to, output) {
-                    return false;
+                    return Some((end + 1).min(to));
                 }
                 at = end + 1;
             }
         }
-        true
+        None
     }
 
     fn prints_lines(&self) -> bool {
@@ -240,9 +269,10 @@ impl Search<'_> {
         }
     }
 
-    fn finish(&mut self, bytes: u64, output: &mut Output<'_>) {
+    /// Writes what comes after a file's lines, and gives how many bytes its lines took if they are JSON.
+    fn finish(&mut self, bytes: u64, output: &mut Output<'_>) -> u64 {
         if self.options.is_quiet {
-            return;
+            return 0;
         }
         match self.options.mode {
             Mode::Lines => {}
@@ -258,11 +288,14 @@ impl Search<'_> {
                 }
             }
             Mode::Json => {
+                let printed = output.len();
                 if self.selected > 0 {
-                    json::end(output, self.source, self.selected, self.matches, bytes);
+                    json::end(output, self.source, self.selected, self.matches, bytes, printed);
                 }
+                return printed;
             }
         }
+        0
     }
 }
 

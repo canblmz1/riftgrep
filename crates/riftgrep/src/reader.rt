@@ -57,10 +57,18 @@ fn identity(metadata: &Metadata) -> (u64, u64) {
     (metadata.dev(), metadata.ino())
 }
 
+/// What standard input or output is, if that is a file.
+fn standard_file(path: &str) -> Option<(u64, u64)> {
+    match std::fs::metadata(path) {
+        Ok(it) if it.is_file() => Some(identity(&it)),
+        _ => None,
+    }
+}
+
 impl Buffers {
     pub fn new(options: &Options) -> Buffers {
-        let output = match std::fs::metadata("/proc/self/fd/1") {
-            Ok(it) if it.is_file() && matches!(options.mode, Mode::Lines | Mode::Json) => Some(identity(&it)),
+        let output = match options.mode {
+            Mode::Lines | Mode::Json => standard_file("/proc/self/fd/1"),
             _ => None,
         };
         Buffers { crc: Crc::new(), gunzip: Gunzip::new(), input: vec![0; INPUT], window: vec![0; WINDOW], output }
@@ -72,7 +80,7 @@ pub struct Reader<'a> {
     handle: Handle,
     is_gzip: bool,
     /// More may take long to come, as from a pipe, so what is there is searched first.
-    is_stream: bool,
+    pub is_stream: bool,
     /// The input is `input[..filled]`, and no more follows if `is_last`.
     filled: usize,
     is_last: bool,
@@ -101,19 +109,21 @@ fn describe(problem: Problem) -> &'static str {
 impl<'a> Reader<'a> {
     /// Opens a file and reads its start.
     pub fn open(source: &Source, buffers: &'a mut Buffers) -> io::Result<Reader<'a>> {
-        let (mut handle, is_stream) = match source {
+        let (mut handle, file) = match source {
             Source::Path(path) => {
                 let file = File::open(OsStr::from_bytes(path))?;
                 let metadata = file.metadata()?;
-                if buffers.output.is_some() && metadata.is_file() && buffers.output == Some(identity(&metadata)) {
-                    // Its own output would be searched without an end.
-                    return Err(io::Error::new(ErrorKind::Other, "input file is also the output"));
-                }
-                (Handle::File(file), !metadata.is_file())
+                (Handle::File(file), if metadata.is_file() { Some(identity(&metadata)) } else { None })
             }
-            Source::Input => (Handle::Input(io::stdin()), true),
-            Source::InputAgain => (Handle::Nothing, false),
+            Source::Input => (Handle::Input(io::stdin()), standard_file("/proc/self/fd/0")),
+            Source::InputAgain => (Handle::Nothing, None),
         };
+        if file.is_some() && file == buffers.output {
+            // Its own output would be searched without an end.
+            return Err(io::Error::new(ErrorKind::Other, "input file is also the output"));
+        }
+        // How far a file is read before a search ends mustn't depend on the files before it.
+        buffers.window.truncate(WINDOW);
         let mut filled = handle.read(&mut buffers.input)?;
         let mut is_last = filled == 0;
         while filled < 2 && !is_last {
@@ -133,7 +143,7 @@ impl<'a> Reader<'a> {
             buffers,
             handle,
             is_gzip,
-            is_stream,
+            is_stream: file.is_none(),
             filled,
             is_last,
             end,

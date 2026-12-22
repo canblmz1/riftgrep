@@ -20,22 +20,29 @@ workloads.
 - **Every tool with the same options in effect**: fixed strings, file names in the output, no line numbers but where the workload is about
   them. The exact commands are in the raw data.
 - **Parallel pipelines too.** For several files, `zgrep` and `igzip | grep` also run under `xargs -P`, as someone in a hurry would do it.
-- **Equal output first.** A tool whose lines differ from what most print isn't timed, and the report says so.
+- **Right output first.** A script works out from the files what should be printed, with Python and none of the tools. A tool that
+  prints anything else, writes an error or ends with an unexpected status isn't timed, and the report says so. Each timed run has to
+  end with the same status and as much output as the first.
 - **Output goes to a file in memory**, and not to `/dev/null`. GNU grep and ugrep notice that one and stop at the first match.
 - The order of the tools is random in each round, so that a slow phase of the machine hits all alike.
-- The report has the median and the median absolute deviation (MAD). The raw data has every run.
+- The report has the median and the median absolute deviation (MAD). The raw data has every run, the commands, and the checksums of
+  the files.
 - Memory is that of the largest process, by GNU time. For a pipeline it isn't the sum.
+- **Threads can't be compared fairly by their number alone.** A pipeline told to use one thread has two processes that run at the same time,
+  and `rg -z` has a `gzip` beside each of its threads. The tables say how many can be busy at once, and how much processor time all of
+  them took together. A single file gives RiftGrep and ugrep only one thread's work, whatever `-j` says.
 - With `--cold`, the page cache is dropped before each run, which needs `sudo`.
 
 ## The files
 
-`generate_datasets.py` makes the same files each time for the same `--seed` and `--scale`, and writes their checksums to `manifest.json`.
+`generate_datasets.py` makes the same files each time for the same `--seed`, `--scale` and version of zlib, and writes their checksums
+to `manifest.json`. `run.py` checks them before it starts, and searches those files only.
 
 | Folder | Contents at scale 100 |
 |---|---|
 | `small` | 5,000 logs of 4 to 13 KB |
 | `rotated` | 32 logs of 8 MB |
-| `large`, `large-fast` | One log of 256 MB, compressed with levels 6 and 1 |
+| `large`, `large-fast`, `plain` | One log of 256 MB: compressed with level 6, with level 1, and not at all. The last isn't what RiftGrep is for, so it is a good place for it to lose. |
 | `mixed` | 16 logs of 8 MB, half of them not compressed |
 | `long-lines` | 128 MB of JSON in lines of about 1 MB |
 | `utf8` | 64 MB of Turkish and Chinese words |
@@ -47,5 +54,4 @@ workloads.
 
 - The generated logs compress better than many real ones, about 5 to 1. Decoders are faster on such data.
 - GitHub's runners are virtual machines with neighbours. Compare tools within a run, not runs with each other.
-- `igzip` and `rapidgzip` don't search. They stand for the fastest pipelines that one can build from ready parts. In a pipeline, `grep` runs
-  at the same time on another processor, which the tables show as "1 + 1" threads.
+- `igzip` and `rapidgzip` don't search. They stand for the fastest pipelines that one can build from ready parts.

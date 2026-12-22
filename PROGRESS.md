@@ -9,7 +9,7 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 | Compiler built from pinned sources | Running on GitHub's runners |
 | Decoder, search kernels, command line | Written; tested under rustc |
 | The same, compiled by Rattle | Waiting for the compiler |
-| Proofs | Not started, for the same reason |
+| Proofs | The lemmas about bit masks are being checked; those about the code need the compiler |
 | Benchmark suite | Written; results wait for the Rattle build |
 | Release | Nothing published |
 
@@ -28,5 +28,9 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 - A review by another model (OpenAI's Codex CLI) had 26 findings. Most were real: a wrong status for `-L`, a rule for binary files that
   depended on the window, searches of a pipe that waited longer than needed, and an endless loop if the input was also the output.
   All were fixed or are listed in docs/competitors.md as differences.
+- A second review by Codex had 25 findings, and nearly all were right. In the program: `riftgrep x < log >> log` searched its own output, a short gzip
+  stream waited for more although its match was there, a damaged file's status could depend on the file before it, and `--json` counted
+  too many bytes. In the benchmark: a tool that failed could count as right. The right output is now worked out from the files, and not
+  by a majority. Each has a test that fails on the old code.
 - The first development benchmark was wrong, since GNU grep and ugrep stop early when they write to /dev/null. Its results were
   thrown away.

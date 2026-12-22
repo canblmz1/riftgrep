@@ -23,6 +23,15 @@ def duration(seconds):
     return f"{seconds:.2f} s" if seconds >= 1 else f"{seconds * 1000:.0f} ms" if seconds >= 0.1 else f"{seconds * 1000:.1f} ms"
 
 
+def workers(tool, threads):
+    """How many of a tool's threads and processes can be busy at the same time: those that it was told to use, and what comes with each."""
+    if tool.startswith("rapidgzip"):
+        return f"{threads} + 1"
+    if "|" in tool or "zgrep" in tool or tool.startswith("rg -z"):
+        return "1 + 1" if threads == 1 else f"{threads} × (1 + 1)"
+    return str(threads)
+
+
 def ranked(entry):
     return sorted(entry["tools"].items(), key=lambda pair: pair[1]["median"])
 
@@ -31,17 +40,17 @@ def table(name, entry):
     ours = {it["threads"]: it["median"] for tool, it in entry["tools"].items() if tool.startswith("riftgrep")}
     lines = [f"### `{name}`: {entry['what']}", "",
              f"{entry['files']} file{'s' * (entry['files'] != 1)}, {entry['bytes'] / 1e6:.1f} MB on disk, {entry['contents'] / 1e6:.0f} MB of text.", "",
-             "| Tool | Threads | Median | ± MAD | Processor time | Largest process | Text per second | Time relative to riftgrep with as many threads |",
+             "| Tool | Can be busy at once | Median | ± MAD | Processor time | Largest process | Text per second | Time relative to riftgrep with the same `-j` |",
              "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for tool, it in ranked(entry):
         ratio = it["median"] / ours[it["threads"]] if it["threads"] in ours else None
-        cells = [tool.replace("|", "\\|"), "1 + 1" if "|" in tool and it["threads"] == 1 else it["threads"], duration(it["median"]), duration(it["mad"]), duration(it["cpu"]),
+        cells = [tool.replace("|", "\\|"), workers(tool, it["threads"]), duration(it["median"]), duration(it["mad"]), duration(it["cpu"]),
                  f"{it['largest_process_kib'] / 1024:.1f} MiB", f"{it['contents_mb_per_s']:,.0f} MB",
                  "" if ratio is None or tool.startswith("riftgrep") else f"{ratio:.2f}"]
         mark = "**" if tool.startswith("riftgrep") else ""
         lines.append("| " + " | ".join(f"{mark}{cell}{mark}" if cell != "" else "" for cell in cells) + " |")
     for tool, reason in entry["excluded"].items():
-        lines.append(f"\nNot timed, since its output differs: {tool}. {reason}")
+        lines.append(f"\nNot timed: {tool}. {reason}")
     return "\n".join(lines) + "\n"
 
 

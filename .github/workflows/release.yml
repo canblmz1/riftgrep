@@ -30,13 +30,15 @@ jobs:
         run: bash tools/package.sh "$SOURCE" /tmp/one/riftgrep dist
       - name: Install the packages as a user would, and test what is installed
         run: |
-          bash tests/packages.sh /tmp/one/riftgrep
+          bash tests/packages.sh /tmp/one/riftgrep dist
           python3 tests/cli/differential.py /tmp/one/riftgrep --rounds 1000 --seed ${{ github.run_number }}
       - uses: actions/upload-artifact@v7
         with: { name: release, path: dist }
+  prove:
+    uses: ./.github/workflows/proofs.yml
   draft:
-    if: inputs.draft
-    needs: prepare
+    if: inputs.draft && needs.prove.outputs.proved == 'true'
+    needs: [prepare, prove]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -48,5 +50,8 @@ jobs:
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           version=$(basename dist/riftgrep-*-x86_64-linux.tar.gz | sed -E 's/^riftgrep-(.*)-x86_64-linux\.tar\.gz$/\1/')
-          awk -v version="$version" '/^## /{on = index($0, version)} on' CHANGELOG.md > notes.md
-          gh release create "v$version" --draft --prerelease --title "RiftGrep $version" --notes-file notes.md dist/*
+          awk -v version="$version" '/^## /{on = index($0, version); next} on' CHANGELOG.md > notes.md
+          grep -q '[a-z]' notes.md || { echo "::error::CHANGELOG.md has nothing on $version"; exit 1; }
+          tagged=$(git ls-remote origin "refs/tags/v$version" | cut -f1)
+          [ -z "$tagged" ] || [ "$tagged" = "$GITHUB_SHA" ] || { echo "::error::v$version is another commit"; exit 1; }
+          gh release create "v$version" --target "$GITHUB_SHA" --draft --prerelease --title "RiftGrep $version" --notes-file notes.md dist/*

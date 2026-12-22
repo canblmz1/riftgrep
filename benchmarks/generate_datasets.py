@@ -72,12 +72,15 @@ def plans(scale):
         yield f"rotated/service.log.{i:02}.gz", log, (8 * mb, 100_000), 6
     for i in range(16):
         yield f"mixed/service.log.{i:02}" + (".gz" if i % 2 else ""), log, (8 * mb, 100_000), 6 if i % 2 else None
+    yield "plain/service.log", log, (256 * mb, 100_000), None
     yield "long-lines/events.json.gz", json_lines, (128 * mb, 1_000_000), 6
     yield "utf8/messages.log.gz", words, (64 * mb,), 6
 
 
 def make(out, seed, path, kind, arguments, level):
-    contents = kind(random.Random(f"{seed}:{path}"), *arguments)
+    # The one large log is the same text in all its forms, so that they can be compared.
+    name = "large/service.log.gz" if path in ("large-fast/service.log.gz", "plain/service.log") else path
+    contents = kind(random.Random(f"{seed}:{name}"), *arguments)
     data = contents if level is None else gzip.compress(contents, level, mtime=0)
     (out / path).parent.mkdir(parents=True, exist_ok=True)
     (out / path).write_bytes(data)
@@ -106,6 +109,8 @@ def main():
     parser.add_argument("--scale", type=int, default=100); parser.add_argument("--seed", type=int, default=20251222)
     parser.add_argument("--public", action="store_true"); parser.add_argument("--jobs", type=int, default=4)
     options = parser.parse_args()
+    if options.out.exists() and any(options.out.iterdir()):
+        raise SystemExit(f"{options.out} isn't empty, and files of another run would mix with these")
     with concurrent.futures.ProcessPoolExecutor(options.jobs) as pool:
         futures = [pool.submit(make, options.out, options.seed, *plan) for plan in plans(options.scale)]
         if options.public:

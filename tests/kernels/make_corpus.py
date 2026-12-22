@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""make_corpus.py OUT: writes gzip files of many kinds, and OUT/expected.txt with what `kernels gunzip` prints for each."""
+"""make_corpus.py OUT: writes gzip files of many kinds, and OUT/expected.txt with what `kernels gunzip` prints for each.
+
+OUT/damaged has files with random damage, and OUT/damaged.txt what Python's zlib makes of them."""
 import gzip,zlib,random,struct,os,sys
 os.makedirs(sys.argv[1],exist_ok=True); os.chdir(sys.argv[1])
 r=random.Random(7)
@@ -30,5 +32,18 @@ exp=[]
 for n,(g,d) in F.items():
     open(n,"wb").write(g); exp.append(f"{len(d)} {zlib.crc32(d):08x} {'Garbage' if n=='garbage.gz' else 'End'} {n}")
     if n!="garbage.gz": assert gzip.decompress(g)==d
-for n,g in bad.items(): open(n,"wb").write(g)
+for n,g in bad.items():
+    open(n,"wb").write(g); d=zlib.decompressobj(31).decompress(g) if n=="cut.gz" else S
+    exp.append(f"{len(d)} {zlib.crc32(d):08x} {dict(zip(bad,('Truncated','Truncated','Checksum','Length')))[n]} {n}")
+os.makedirs("damaged",exist_ok=True); verdicts=[]
+bases=[member(S[:n],lv,st) for n in (40,700,5000) for lv,st in ((6,0),(1,0),(6,zlib.Z_FIXED),(0,0))]+[member(N[:200]+S[:200]*3)]
+for i in range(1000):
+    g=bytearray(r.choice(bases))
+    for _ in range(r.choice((0,1,1,2))): g[r.randrange(10,len(g))]=r.randrange(256)
+    if r.randrange(4)==0: del g[r.randrange(10,len(g)):]
+    z=zlib.decompressobj(31)
+    try: d=z.decompress(g); verdict=f"{len(d)} {zlib.crc32(d):08x} {'Garbage' if z.unused_data.strip(bytes(1)) else 'End'}" if z.eof else "refused"
+    except zlib.error: verdict="refused"
+    open(f"damaged/{i:03}","wb").write(g); verdicts.append(f"{verdict} {i:03}")
+open("damaged.txt","w",newline="\n").write("\n".join(verdicts)+"\n")
 open("expected.txt","w",newline="\n").write("\n".join(sorted(exp))+"\n")

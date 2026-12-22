@@ -15,7 +15,8 @@
 
 **Why two kinds.** In plain Rattle, a bound is either proved or not checked at all. In the dialect it is checked at run time, so a
 mistake ends the program and doesn't corrupt memory. So whatever isn't proved belongs in the dialect, above all the decoder, which reads
-files from anywhere. The checks cost less than the noise of our measurements. [verification.md](verification.md) says what is proved.
+files from anywhere. In a first measurement with rustc, on one laptop, the checks cost less than its noise
+([decision 3](../DECISIONS.md)). [verification.md](verification.md) says what is proved.
 
 ## A file's way
 
@@ -44,7 +45,8 @@ Each thread takes the next file from the walk, which lists a directory only when
 results early, and its paths aren't all in memory. The output is in the order of the files, whatever the number of threads,
 because of one rule: only the file whose turn it is may write.
 
-- A file that is searched before its turn leaves its output in a queue of at most 16 MiB.
+- A file that is searched before its turn leaves its output in a queue of at most 16 MiB. A file without output takes a small place there
+  too, or a slow first file and a million empty ones would fill the memory.
 - One whose output grows past 1 MiB before its turn waits, and then writes directly.
 
 The file whose turn it is always has a thread, since files are taken in order. So the wait ends, and memory is bounded by
@@ -54,11 +56,17 @@ One gzip stream is decoded by one thread. Decoding one stream on many cores, as 
 
 ## Streams
 
-From a pipe, more may take long to come. As soon as the window has a whole line, it is searched, and what was found is written
-at the end of the file or after 64 KiB. With `-q`, `-l` or `-m`, a search ends at the line that decides it, even if the pipe stays open.
+From a pipe, more may take long to come. As soon as the window has a whole line, it is searched, and what was found is written at once. The decoder
+takes every symbol whose bits are there, so this holds for compressed input too. With `-q`, `-l` or `-m`, a search ends at the line that
+decides it, even if the pipe stays open.
+
+How a pipe's contents come in parts must not change the answer. So the rule that a zero byte in the first 64 KiB makes a file binary is for files
+only, since for a pipe one would have to wait for that much. A zero byte in a line that would be printed counts for both.
 
 ## Damage
 
 A decoder's problem comes with the output so far. That is searched and printed, a message goes to standard error, and
 the status is 2. The checksum comes after the contents, so lines of a damaged file may already be out when it is found.
+If a search ends early, as with `-m`, damage further on in the file isn't noticed. How far on is the same for each run: the window starts at the
+same size for every file.
 zgrep has the same limit, and any tool that doesn't store the whole file first.

@@ -1,54 +1,77 @@
 # Checks the proofs with the Rattle compiler and Bazel, as docs/verification.md describes. The first run also checks Rattle's
-# logic and standard library, which takes long. Later ones take those results from the cache.
+# logic and standard library, which takes long. Later ones take those results from the cache. If there is no compiler, "prove" is
+# skipped, and nothing was proved. Only a run in which "prove" succeeded is a verdict, on the commit and targets that it names.
 name: Proofs
 on:
   workflow_dispatch:
     inputs:
       targets: { type: string, default: "//crates/scan //crates/gunzip //crates/riftgrep" }
+  workflow_call:
+    outputs:
+      proved: { value: "${{ jobs.prove.outputs.proved }}", description: "true only if all targets were proved in this run" }
   push:
     branches: [main]
-    paths: ["crates/**", "third_party/**", "MODULE.bazel", ".bazelrc", ".github/workflows/proofs.yml"]
+    paths: ["crates/**", "third_party/**", "MODULE.bazel", ".bazelrc", "toolchain/REVISION", ".github/workflows/proofs.yml"]
 concurrency: { group: "proofs-${{ github.ref }}" }
 permissions:
   contents: read
 env:
+  TARGETS: ${{ inputs.targets || '//crates/scan //crates/gunzip //crates/riftgrep' }}
   SOURCE: /home/runner/work/riftgrep/rattle-src
 jobs:
-  prove:
+  compiler:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.look.outputs.cache-hit }}
+      revision: ${{ steps.key.outputs.revision }}
     steps:
       - uses: actions/checkout@v7
       - id: key
         run: echo "revision=$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
-      - id: compiler
+      - id: look
         uses: actions/cache/restore@v6
-        with: { path: /home/runner/work/rattle-src/rattle/build/rattle, key: "rattle-${{ steps.key.outputs.revision }}" }
-      - if: steps.compiler.outputs.cache-hit != 'true'
-        run: echo "::notice::no compiler yet, so nothing was proved"
+        with: { path: /home/runner/work/rattle-src/rattle/build/rattle, key: "rattle-${{ steps.key.outputs.revision }}", lookup-only: true }
+      - if: steps.look.outputs.cache-hit != 'true'
+        run: echo "::warning::no compiler yet, so nothing was proved"
+  prove:
+    needs: compiler
+    if: needs.compiler.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs:
+      proved: ${{ steps.prove.outputs.proved }}
+    env:
+      REVISION: ${{ needs.compiler.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with: { path: /home/runner/work/rattle-src/rattle/build/rattle, key: "rattle-${{ env.REVISION }}", fail-on-cache-miss: true }
       - name: Lay out Rattle's sources next to ours, where MODULE.bazel looks for them
-        if: steps.compiler.outputs.cache-hit == 'true'
         run: |
+          (cd /home/runner/work/rattle-src/rattle/build && sha256sum -c "$GITHUB_WORKSPACE/toolchain/SHA256SUMS")
           bash toolchain/fetch.sh "$SOURCE"
           install -D /home/runner/work/rattle-src/rattle/build/rattle "$SOURCE/rattle/build/rattle"
           realpath ../rattle-src
           free -g && nproc && bazel --version
       - uses: actions/cache/restore@v6
-        if: steps.compiler.outputs.cache-hit == 'true'
-        with: { path: ~/bazel-disk, key: "bazel-${{ steps.key.outputs.revision }}-${{ github.run_id }}", restore-keys: "bazel-${{ steps.key.outputs.revision }}-" }
+        with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}", restore-keys: "bazel-${{ env.REVISION }}-" }
       - name: Prove
-        if: steps.compiler.outputs.cache-hit == 'true'
+        id: prove
         run: |
           set -o pipefail
-          for target in ${{ inputs.targets || '//crates/scan //crates/gunzip //crates/riftgrep' }}; do
+          for target in $TARGETS; do
             echo "::group::$target"
-            timeout 320m bazel build --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target" 2>&1 | tee "/tmp/$(basename "$target").log" || failed="$failed $target"
+            verdict=proved
+            timeout 320m bazel build --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target" 2>&1 | tee "/tmp/$(basename "$target").log" || { verdict="**not proved**"; failed="$failed $target"; }
             echo "::endgroup::"
+            echo "- \`$target\` at $GITHUB_SHA with Rattle $REVISION: $verdict" >> "$GITHUB_STEP_SUMMARY"
           done
           [ -z "$failed" ] || { echo "::error::not proved:$failed"; exit 1; }
-      - if: always() && steps.compiler.outputs.cache-hit == 'true'
+          echo "proved=true" >> "$GITHUB_OUTPUT"
+      - if: always()
         uses: actions/cache/save@v6
-        with: { path: ~/bazel-disk, key: "bazel-${{ steps.key.outputs.revision }}-${{ github.run_id }}" }
-      - if: always() && steps.compiler.outputs.cache-hit == 'true'
+        with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}" }
+      - if: always()
         uses: actions/upload-artifact@v7
         with: { name: proof-logs, path: /tmp/*.log, retention-days: 30 }

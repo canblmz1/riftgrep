@@ -117,12 +117,14 @@ pub fn line(
     count
 }
 
-pub fn end(output: &mut Output<'_>, source: &Source, lines: u64, matches: u64, bytes: u64) {
+pub fn end(output: &mut Output<'_>, source: &Source, lines: u64, matches: u64, bytes: u64, printed: u64) {
     output.put("{\"type\":\"end\",\"data\":{\"path\":");
     path_data(output, source);
     output.put(",\"binary_offset\":null,\"stats\":{\"searches\":1,\"searches_with_match\":1,\"bytes_searched\":");
     let buffer = output.buffer();
     put_number(buffer, bytes);
+    put(buffer, ",\"bytes_printed\":");
+    put_number(buffer, printed);
     put(buffer, ",\"matched_lines\":");
     put_number(buffer, lines);
     put(buffer, ",\"matches\":");
@@ -139,6 +141,8 @@ pub fn summary(totals: &Totals) -> Vec<u8> {
     put_number(&mut buffer, totals.searches_with_match);
     put(&mut buffer, ",\"bytes_searched\":");
     put_number(&mut buffer, totals.bytes);
+    put(&mut buffer, ",\"bytes_printed\":");
+    put_number(&mut buffer, totals.printed);
     put(&mut buffer, ",\"matched_lines\":");
     put_number(&mut buffer, totals.lines);
     put(&mut buffer, ",\"matches\":");

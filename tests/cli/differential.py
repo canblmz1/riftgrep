@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""differential.py BINARY [--seed N] [--rounds N] [--jobs N] [--zgrep]
+"""differential.py BINARY [--seed N] [--rounds N] [--jobs N] [--zgrep | --rg]
 
 Runs riftgrep on random gzip and plain files with random options, and compares its output and status with
-model.py's. With --zgrep, it also compares those that zgrep supports with zgrep.
+model.py's. With --zgrep, it also compares those that zgrep supports with zgrep. With --rg, all runs print JSON, and are
+also compared with ripgrep.
 """
-import argparse, concurrent.futures, gzip, os, pathlib, random, subprocess, sys, tempfile, zlib
+import argparse, concurrent.futures, gzip, json, os, pathlib, random, subprocess, sys, tempfile, zlib
 from model import Case, same
 
 WORDS = [b"error", b"ERROR", b"Error", b"timeout", b"time", b"warn", b"x", b"ab", b"aab", b"\xc4\xb1stanbul", b"\xff\xfe",
@@ -34,7 +35,17 @@ def contents(rng, returns):
     return data + (b"\n" if rng.randrange(4) else b"")
 
 
-def round_of(seed, folder, binary, with_zgrep):
+def events_of(output):
+    """ripgrep's JSON, without times, and with the summary's keys as in the other lines."""
+    events = [json.loads(line) for line in output.splitlines()]
+    for event in events:
+        event["data"].pop("elapsed_total", None)
+        event["data"].get("stats", {}).pop("elapsed", None)
+    return events
+
+
+def round_of(seed, folder, binary, against):
+    with_zgrep = against == "zgrep"
     rng = random.Random(seed)
     files, names = [], []
     for index in range(rng.choice([1, 1, 2, 5])):
@@ -60,6 +71,8 @@ def round_of(seed, folder, binary, with_zgrep):
     mode = rng.choice([None, None, "-c", "-l", "-L", "-q", "--json"])
     if with_zgrep and mode == "--json":
         mode = None
+    if against == "rg":
+        mode = "--json"
     if mode:
         flags.append(mode)
     if mode in ("-l", "-L") and rng.randrange(4) == 0:
@@ -92,6 +105,11 @@ def round_of(seed, folder, binary, with_zgrep):
                                env={**os.environ, "LC_ALL": "C"})
         if (other.returncode, other.stdout) != (status, want):
             trouble = f"seed {seed}: {name} differs on {command}: {other.returncode} {other.stdout[:200]} {other.stderr[:200]}"
+    if against == "rg" and not trouble:
+        words = [word for word in words if word not in ("-H", "-h", "-Z")]
+        other = subprocess.run(["rg", "--no-config", "-E", "none", "-z", "-F", "-a", "-j1", *words, *paths], cwd=folder, capture_output=True)
+        if other.returncode != status or events_of(other.stdout) != events_of(run.stdout):
+            trouble = f"seed {seed}: rg differs on {command}: {other.returncode} {other.stdout[-300:]} {run.stdout[-300:]} {other.stderr[:200]}"
     if not trouble:
         for name in paths:
             (folder / name).unlink()
@@ -102,12 +120,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("binary"); parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=400); parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--zgrep", action="store_true")
+    parser.add_argument("--zgrep", dest="against", action="store_const", const="zgrep")
+    parser.add_argument("--rg", dest="against", action="store_const", const="rg")
     options = parser.parse_args()
     binary = str(pathlib.Path(options.binary).resolve())
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         seeds = range(options.seed * 1_000_000, options.seed * 1_000_000 + options.rounds)
-        troubles = [it for it in pool.map(lambda seed: round_of(seed, pathlib.Path(folder), binary, options.zgrep), seeds) if it]
+        troubles = [it for it in pool.map(lambda seed: round_of(seed, pathlib.Path(folder), binary, options.against), seeds) if it]
     print("\n".join(troubles[:5]))
     print(f"{options.rounds - len(troubles)} of {options.rounds} runs agree")
     sys.exit(bool(troubles))

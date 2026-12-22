@@ -74,7 +74,8 @@ $ riftgrep -n "deadline exceeded" rotated/service.log.00.gz
 | feed another program | `riftgrep --json ERROR logs/ \| jq ...` |
 | use fewer processors | `riftgrep -j 2 ERROR logs/` |
 
-`riftgrep --help` has all options. The status is 0 if a line was selected, 1 if none was, and 2 after an error.
+`riftgrep --help` has all options. The status is 0 if a line was selected, 1 if none was, and 2 after an error. With `-q`, a match counts for more
+than an error. If the program that reads the output stops early, the status is 141, as for grep in a shell.
 
 ## Why
 
@@ -121,8 +122,8 @@ Options that exist mean what they mean in grep. That doesn't make RiftGrep a rep
 
 ## How it is measured
 
-Whole commands are timed, from start to end, with their output going to a file in memory. A tool is timed only if its output equals the
-others'. The files are generated from a fixed seed, plus public logs. Tools run in random order, and the reports have medians and their spread.
+Whole commands are timed, from start to end, with their output going to a file in memory. A tool is timed only if it prints what a separate
+script works out from the files. The files are generated from a fixed seed, plus public logs. Tools run in random order, and the reports have medians and their spread.
 [benchmarks/README.md](benchmarks/README.md) has the commands to do it yourself.
 
 ## What is verified
@@ -137,7 +138,8 @@ tested. In short:
 ## Limitations
 
 - It looks for fixed strings only. A pattern with regular expression syntax is an error without `-F`, and not a silent mismatch.
-- It reads gzip only, and one large file on one thread. rapidgzip can use all processors for that.
+- It searches plain text and gzip, and unpacks no other format. Each file is searched by one thread, while rapidgzip can use all processors
+  for a large one.
 - `-i` ignores the case of ASCII letters, and not of others such as `İ` and `ı`.
 - The compiler is a research preview that isn't maintained and has known bugs. RiftGrep has had no security audit. Don't run it on hostile
   files where that matters: [SECURITY.md](SECURITY.md).

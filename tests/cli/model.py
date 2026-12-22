@@ -42,8 +42,8 @@ class Case:
 
     def expected(self):
         flags, output, matched, failed = self.flags, [], False, False
-        json_total = {"searches": 0, "searches_with_match": 0, "bytes_searched": 0, "matched_lines": 0, "matches": 0}
-        if (self.most == 0 or "-v" in flags and b"" in self.patterns) and not flags & {"-L", "--json"}:
+        json_total = {"searches": 0, "searches_with_match": 0, "bytes_searched": 0, "bytes_printed": None, "matched_lines": 0, "matches": 0}
+        if (self.most == 0 or "-v" in flags and b"" in self.patterns) and "-L" not in flags:
             return b"", 1
         for name, contents, is_bad in self.files:
             failed |= is_bad
@@ -80,10 +80,12 @@ class Case:
 
     def json(self, name, contents, chosen, totals):
         # After the last line that -m allows, the rest isn't searched.
-        stops = self.most is not None and len(chosen) == self.most
-        searched = 0 if self.most == 0 else None if stops else len(contents)
+        searched = len(contents)
+        if self.most is not None and len(chosen) == self.most:
+            _, offset, line, _ = chosen[-1]
+            searched = min(offset + len(line) + 1, len(contents))
         totals["searches"] += 1
-        totals["bytes_searched"] = None if searched is None or totals["bytes_searched"] is None else totals["bytes_searched"] + searched
+        totals["bytes_searched"] += searched
         if not chosen:
             return b""
         path = data(name)
@@ -97,7 +99,7 @@ class Case:
                 "path": path, "lines": data(whole), "line_number": number, "absolute_offset": offset,
                 "submatches": [{"match": data(line[a:b]), "start": a, "end": b} for a, b in found]}})
         events.append({"type": "end", "data": {"path": path, "binary_offset": None, "stats": {
-            "searches": 1, "searches_with_match": 1, "bytes_searched": searched, "matched_lines": len(chosen), "matches": total}}})
+            "searches": 1, "searches_with_match": 1, "bytes_searched": searched, "bytes_printed": None, "matched_lines": len(chosen), "matches": total}}})
         totals["searches_with_match"] += 1
         totals["matched_lines"] += len(chosen)
         totals["matches"] += total
@@ -105,14 +107,20 @@ class Case:
 
 
 def same(got, want, flags):
-    """Two spellings of the same JSON are equal. The model doesn't say how much is searched if -m ends a search."""
+    """Two spellings of the same JSON are equal. `bytes_printed` depends on the spelling, so it has to be what `got` has."""
     if "--json" not in flags or "-q" in flags:
         return got == want
     try:
         events, wanted = ([json.loads(line) for line in it.splitlines()] for it in (got, want))
-        for one, other in zip(events, wanted):
-            if other["data"].get("stats", {}).get("bytes_searched", 0) is None:
-                other["data"]["stats"]["bytes_searched"] = one["data"]["stats"]["bytes_searched"]
+        file = total = 0
+        for line, other in zip(got.splitlines(), wanted):
+            if other["type"] in ("begin", "match"):
+                file += len(line) + 1
+            elif other["type"] == "end":
+                other["data"]["stats"]["bytes_printed"] = file
+                total, file = total + file, 0
+            else:
+                other["data"]["stats"]["bytes_printed"] = total
         return events == wanted
     except (ValueError, KeyError):
         return False

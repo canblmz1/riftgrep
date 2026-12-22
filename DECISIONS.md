@@ -54,7 +54,8 @@ before any release. The header is now parsed field by field, and its checksum is
 
 First a file was binary if a zero byte came before the end of the part of the window that had the match, so the answer changed
 with the size of the window and with what a pipe gave at once. Now it is binary if there is a zero byte in its first 64 KiB, or in
-a line that would be printed.
+a line that would be printed. A second review found that the first half of this still depended on luck for a pipe, whose lines are searched as they
+come. To wait for 64 KiB would make `tail -f log | riftgrep x` useless, so for pipes only the second half holds.
 
 ## 10. Benchmarks don't write to /dev/null
 

@@ -35,7 +35,8 @@ search the wrong lines.
 
 ## How a claim gets here
 
-A line in the table says "verified" only if a build with proofs on passes in CI, with no axioms and no holes. `tools/check_lemmas.sh` is less than that: it
+A line in the table says "verified" only if a build with proofs on passes in CI, with no axioms and no holes. That is the job "prove" of
+[proofs.yml](../.github/workflows/proofs.yml), whose summary names the commit and the targets. If "prove" was skipped, nothing was proved, even though the run is green. `tools/check_lemmas.sh` is less than that: it
 runs the proof checker over the mathematics in `crates/scan/proofs/Masks.antt`, without the code that the lemmas are for.
 
 ## What stays trusted even then
@@ -44,15 +45,18 @@ Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb756
 the kernel of AnTT, the front end that turns source into what is proved, the models of x86 and Linux, the standard library's contracts, the bootstrap of the compiler, and the
 hardware. Upstream calls Rattle a research preview, knows of open bugs in its front end, and advises against production use. We do too.
 
-RiftGrep's releases are built with `--unproved`, which means that proofs are checked in a separate run and not by the build that makes the binary.
+RiftGrep's releases are built with `--unproved`, which means that the build that makes the binary checks no proofs. `release.yml` therefore runs `proofs.yml`
+on the same commit, and makes no draft if that fails.
 
 ## What the tests cover
 
 | Test | Compares with |
 |---|---|
 | `tests/cli/cases.py` | Expected output, written by hand |
-| `tests/cli/differential.py` | A model in Python, GNU grep on the unpacked files, and zgrep, with random files and options |
+| `tests/cli/differential.py` | A model in Python, with random files and options. In separate runs also zgrep, GNU grep if no file is compressed, and ripgrep for `--json` |
 | `tests/kernels`, `find`, `lines`, `crc` | Simple loops, on random inputs of all alignments |
-| `tests/kernels/decoder.sh` | Python's zlib, with inputs and windows of several sizes down to one byte; then randomly damaged files |
+| `tests/kernels/decoder.sh` | Python's zlib: the length, CRC-32 and outcome for files of many kinds and for 1,000 damaged ones, with the input in parts of 1 byte up to all of it, and windows from 33,090 bytes. Then many more damaged files, for which only crashes count |
 
-They run under rustc on each push, and under Rattle on each push once its compiler is built.
+[checks.yml](../.github/workflows/checks.yml) runs them with a rustc build for each pull request and each push to `main`, unless only documents changed.
+[rattle.yml](../.github/workflows/rattle.yml) runs them with a build of Rattle's compiler when code, tests or the compiler's revision change. As long as
+there is no compiler, it builds nothing and says so in a warning.

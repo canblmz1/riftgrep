@@ -18,8 +18,11 @@ pub const LONG: usize = 1 << 16;
 /// A file whose turn hasn't come yet waits for it once it has this much output.
 const MOST_EARLY: usize = 1 << 20;
 
-/// How much output of files that aren't next may wait, for all threads together.
+/// How much memory the output of files that aren't next may take while it waits, for all threads together.
 const MOST_WAITING: usize = 1 << 24;
+
+/// More than what the queue itself takes for a file, even for one without output.
+const PLACE: usize = 128;
 
 /// What all files have together.
 #[derive(Clone, Copy)]
@@ -29,6 +32,7 @@ pub struct Totals {
     pub lines: u64,
     pub matches: u64,
     pub bytes: u64,
+    pub printed: u64,
     pub failed: bool,
 }
 
@@ -61,6 +65,8 @@ pub struct Output<'a> {
     index: usize,
     has_turn: bool,
     buffer: Vec<u8>,
+    /// How much of the output isn't in the buffer any more.
+    written: u64,
 }
 
 impl Output<'_> {
@@ -70,6 +76,27 @@ impl Output<'_> {
 
     pub fn put(&mut self, text: &str) {
         self.buffer.extend_from_slice(text.as_bytes());
+    }
+
+    /// How many bytes the file's output has so far.
+    pub fn len(&self) -> u64 {
+        self.written + self.buffer.len() as u64
+    }
+
+    fn flush(&mut self) {
+        output::write(&self.buffer);
+        self.written += self.buffer.len() as u64;
+        self.buffer.clear();
+    }
+
+    /// Writes what there is if no other file comes first, so that nobody waits for lines that were found.
+    pub fn flush_if_next(&mut self) {
+        if !self.has_turn && !self.buffer.is_empty() {
+            self.has_turn = self.shared.queue.lock().unwrap().turn == self.index;
+        }
+        if self.has_turn {
+            self.flush();
+        }
     }
 
     /// Writes a long output early. If other files come first, it waits for them, so that memory stays bounded.
@@ -88,16 +115,16 @@ impl Output<'_> {
             self.has_turn = true;
         }
         // The turn stays here, so no other thread writes meanwhile.
-        output::write(&self.buffer);
-        self.buffer.clear();
+        self.flush();
     }
 
     /// Ends the file's output, and gives the buffer back if it is free.
     fn finish(mut self) -> Vec<u8> {
         let mut queue = self.shared.queue.lock().unwrap();
         if queue.turn != self.index {
-            if queue.waiting + self.buffer.len() <= MOST_WAITING {
-                queue.waiting += self.buffer.len();
+            let size = self.buffer.capacity() + PLACE;
+            if queue.waiting + size <= MOST_WAITING {
+                queue.waiting += size;
                 queue.done.insert(self.index, std::mem::take(&mut self.buffer));
                 return Vec::new();
             }
@@ -110,7 +137,7 @@ impl Output<'_> {
         loop {
             let turn = queue.turn;
             let Some(more) = queue.done.remove(&turn) else { break };
-            queue.waiting -= more.len();
+            queue.waiting -= more.capacity() + PLACE;
             self.buffer.extend_from_slice(&more);
             if self.buffer.len() >= LONG {
                 output::write(&self.buffer);
@@ -142,8 +169,8 @@ fn work(options: &Options, needles: &[Needle], names_files: bool, shared: &Share
             files.given += 1;
             (source, files.given - 1)
         };
-        let mut output = Output { shared, index, has_turn: false, buffer: std::mem::take(&mut spare) };
-        let Outcome { lines, matches, bytes, failed } =
+        let mut output = Output { shared, index, has_turn: false, buffer: std::mem::take(&mut spare), written: 0 };
+        let Outcome { lines, matches, bytes, printed, was_opened, failed } =
             search::search(&source, options, needles, names_files, &mut buffers, &mut output);
         if options.is_quiet && lines > 0 {
             // One match is all that matters, whatever the other threads do.
@@ -151,11 +178,12 @@ fn work(options: &Options, needles: &[Needle], names_files: bool, shared: &Share
         }
         {
             let mut totals = shared.totals.lock().unwrap();
-            totals.searches += 1;
+            totals.searches += was_opened as u64;
             totals.searches_with_match += (lines > 0) as u64;
             totals.lines += lines;
             totals.matches += matches;
             totals.bytes += bytes;
+            totals.printed += printed;
             totals.failed |= failed;
         }
         spare = output.finish();
@@ -183,7 +211,15 @@ pub fn search_all(options: &Options) -> Totals {
         files: Mutex::new(Files { walk, ready, given: 0 }),
         queue: Mutex::new(Queue { turn: 0, done: BTreeMap::new(), waiting: 0 }),
         moved: Condvar::new(),
-        totals: Mutex::new(Totals { searches: 0, searches_with_match: 0, lines: 0, matches: 0, bytes: 0, failed: false }),
+        totals: Mutex::new(Totals {
+            searches: 0,
+            searches_with_match: 0,
+            lines: 0,
+            matches: 0,
+            bytes: 0,
+            printed: 0,
+            failed: false,
+        }),
     };
     if threads <= 1 {
         work(options, &needles, names_files, &shared);

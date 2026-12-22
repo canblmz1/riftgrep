@@ -41,7 +41,7 @@ Architecture: amd64
 Maintainer: The RiftGrep authors <riftgrep@users.noreply.github.com>
 Section: utils
 Priority: optional
-Installed-Size: $(du -ks "$deb/usr" | cut -f1)
+Installed-Size: $(find "$deb/usr" -type f -printf '%s\n' | awk '{ sum += int(($1 + 1023) / 1024) } END { print sum }')
 Homepage: https://github.com/canblmz1/riftgrep
 Description: search gzip-compressed logs for fixed strings
  It decompresses and searches in one process, on several threads. It needs a processor with AVX2.

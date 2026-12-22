@@ -2,15 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """run.py DATA RIFTGREP OUT.json [--rounds N] [--only WORKLOAD,..] [--seconds N] [--cold] [--label TEXT]
 
-Times whole commands, from the start of a process to its end. Each workload first has every tool's output compared
-(see verify_outputs.py), and one that differs isn't timed. Then all tools run in turn, in a new random order in each
-round, so that a slow phase of the machine hits all of them.
+Times whole commands, from the start of a process to its end. Each workload first has every tool's output compared with the
+right one (see verify_outputs.py), and a tool that differs isn't timed. Then all tools run in turn, in a new random order in each
+round, so that a slow phase of the machine hits all of them. A run that ends with another status than the first, or with
+another amount of output, is an error.
 
 Output goes to a file in memory (/dev/shm), and not to /dev/null: GNU grep and ugrep recognize that, and stop at the first
 match, which would make them look very fast. Memory is measured in runs of its own, under GNU time, since a process that Python
 starts begins its life with Python's memory on its account.
 """
-import argparse, json, os, pathlib, platform, random, shlex, shutil, statistics, subprocess, sys, time
+import argparse, hashlib, json, os, pathlib, platform, random, shlex, shutil, statistics, subprocess, sys, time
 
 # Name: (folder, pattern, options that all tools know, what it shows)
 WORKLOADS = {
@@ -25,6 +26,7 @@ WORKLOADS = {
     "large-nocase": ("large", "upstream TIMEOUT", "-i", "one large log, ignoring case"),
     "large-fast-sparse": ("large-fast", "NEEDLE_7f3a", "", "one large log compressed with level 1"),
     "mixed-sparse": ("mixed", "NEEDLE_7f3a", "", "8 compressed and 8 plain logs"),
+    "plain-sparse": ("plain", "NEEDLE_7f3a", "", "one large log that isn't compressed"),
     "long-lines": ("long-lines", '"level":"ERROR"', "-c", "lines of 1 MB"),
     "utf8": ("utf8", "şifre güncellendi", "-c", "Turkish and Chinese text"),
     "nasa": ("nasa", "shuttle/missions/sts-71", "-c", "NASA's web server log of July 1995"),
@@ -55,11 +57,23 @@ def tools(riftgrep, cores):
     }
 
 
-def command_for(template, workload, data, shown=False):
+def load(data):
+    """The data's manifest, after a look at whether the files are still those that it names."""
+    manifest = json.loads((data / "manifest.json").read_text())
+    for path, it in manifest["files"].items():
+        if hashlib.sha256((data / path).read_bytes()).hexdigest() != it["sha256"]:
+            raise SystemExit(f"{path} isn't the file that the manifest names")
+    return manifest
+
+
+def files_of(manifest, folder):
+    return sorted(path for path in manifest["files"] if path.startswith(folder + "/"))
+
+
+def command_for(template, workload, files, shown=False):
     """The command, or None if it makes no sense. `shown` leaves out the names of the files."""
     folder, pattern, options, _ = WORKLOADS[workload]
-    files = sorted(str(it.relative_to(data)) for it in (data / folder).rglob("*") if it.is_file())
-    if folder == "mixed" and ("igzip" in template or "rapidgzip" in template):
+    if folder in ("mixed", "plain") and ("igzip" in template or "rapidgzip" in template):
         return None
     if "xargs" in template and len(files) == 1:
         return None
@@ -76,14 +90,14 @@ def script_of(command):
 
 
 def once(command, data):
-    """Seconds, seconds of all its processors, and its status."""
+    """Seconds, seconds of all its processors, its status, and how many bytes it wrote."""
     with open(OUTPUT, "wb") as output:
         start = time.perf_counter()
         child = subprocess.Popen(script_of(command), cwd=data, stdout=output, stderr=subprocess.DEVNULL)
         _, status, usage = os.wait4(child.pid, 0)
         seconds = time.perf_counter() - start
     child.returncode = os.waitstatus_to_exitcode(status)
-    return seconds, usage.ru_utime + usage.ru_stime, child.returncode
+    return seconds, usage.ru_utime + usage.ru_stime, child.returncode, os.path.getsize(OUTPUT)
 
 
 def largest_process(command, data):
@@ -114,7 +128,7 @@ def machine():
 
 
 def main():
-    from verify_outputs import differences
+    from verify_outputs import GOOD, expected, trouble
     parser = argparse.ArgumentParser(); parser.add_argument("data", type=pathlib.Path); parser.add_argument("riftgrep")
     parser.add_argument("out", type=pathlib.Path); parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--only", default=""); parser.add_argument("--seconds", type=float, default=0)
@@ -124,20 +138,28 @@ def main():
     cores = os.cpu_count()
     riftgrep = str(pathlib.Path(options.riftgrep).resolve())
     available = {name: it for name, it in tools(riftgrep, cores).items() if shutil.which(it[2])}
-    chosen = [it for it in WORKLOADS if (options.data / WORKLOADS[it][0]).exists() and (not options.only or it in options.only.split(","))]
-    manifest = json.loads((options.data / "manifest.json").read_text())
+    manifest = load(options.data)
+    chosen = [it for it in WORKLOADS if files_of(manifest, WORKLOADS[it][0]) and (not options.only or it in options.only.split(","))]
     result = {"label": options.label, "machine": machine(), "riftgrep": first_line(shlex.quote(riftgrep) + " --version"),
               "cache": "cold" if options.cold else "warm", "load_before": os.getloadavg(),
-              "data": {key: value for key, value in manifest.items() if key != "files"}, "workloads": {}}
+              "data": {**{key: value for key, value in manifest.items() if key != "files"},
+                       "manifest_sha256": hashlib.sha256((options.data / "manifest.json").read_bytes()).hexdigest()}, "workloads": {}}
     rng = random.Random(1)
     for workload in chosen:
-        folder = WORKLOADS[workload][0] + "/"
-        commands = {name: command_for(it[1], workload, options.data) for name, it in available.items()}
+        folder, pattern, extra, what = WORKLOADS[workload]
+        files = files_of(manifest, folder)
+        about = [manifest["files"][path] for path in files]
+        commands = {name: command_for(it[1], workload, files) for name, it in available.items()}
         commands = {name: it for name, it in commands.items() if it}
-        wrong = differences(commands, options.data)
-        entry = {"what": WORKLOADS[workload][3], "bytes": sum(it["bytes"] for path, it in manifest["files"].items() if path.startswith(folder)),
-                 "contents": sum(it["contents"] for path, it in manifest["files"].items() if path.startswith(folder)),
-                 "files": sum(path.startswith(folder) for path in manifest["files"]), "excluded": wrong, "tools": {}}
+        lines = expected(options.data, files, pattern, extra)
+        wrong = {name: trouble(name, it, options.data, files, extra, lines) for name, it in commands.items()}
+        wrong = {name: it for name, it in wrong.items() if it}
+        # All files together have one checksum here, and a file on its own has the one of its contents too.
+        entry = {"what": what, "files": len(files), "bytes": sum(it["bytes"] for it in about), "contents": sum(it["contents"] for it in about),
+                 "sha256": hashlib.sha256("".join(it["sha256"] for it in about).encode()).hexdigest() if len(files) > 1 else about[0]["sha256"],
+                 **({"contents_sha256": about[0]["contents_sha256"]} if len(files) == 1 else {}),
+                 "lines": len(lines), "excluded": wrong, "tools": {}}
+        del lines
         runs = {name: [] for name in commands if name not in wrong}
         start, rounds = time.time(), 0
         while rounds < options.rounds and (rounds < 3 or not options.seconds or time.time() - start < options.seconds):
@@ -147,11 +169,13 @@ def main():
                 runs[name].append(once(commands[name], options.data))
             rounds += 1
         for name, samples in runs.items():
+            if len({it[2:] for it in samples}) > 1 or samples[0][2] not in GOOD:
+                raise SystemExit(f"{workload}: {name} didn't end in the same way each time: {[it[2:] for it in samples]}")
             walls = [it[0] for it in samples]
             middle = statistics.median(walls)
             entry["tools"][name] = {
-                "threads": available[name][0], "command": command_for(available[name][1], workload, options.data, shown=True),
-                "status": samples[0][2], "wall": walls, "median": middle, "least": min(walls),
+                "threads": available[name][0], "command": command_for(available[name][1], workload, files, shown=True),
+                "status": samples[0][2], "output_bytes": samples[0][3], "wall": walls, "cpu_all": [it[1] for it in samples], "median": middle, "least": min(walls),
                 "mad": statistics.median(abs(it - middle) for it in walls), "cpu": statistics.median(it[1] for it in samples),
                 "largest_process_kib": largest_process(commands[name], options.data), "contents_mb_per_s": entry["contents"] / 1e6 / middle}
         result["workloads"][workload] = entry

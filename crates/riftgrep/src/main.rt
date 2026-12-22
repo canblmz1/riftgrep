@@ -41,11 +41,11 @@ fn main() {
 fn run(options: &Options) -> i32 {
     // As for grep, nothing is read or counted if no line can be selected.
     let selects_none = options.most == Some(0) || options.is_inverted && options.patterns.iter().any(|it| it.is_empty());
-    if selects_none && !matches!(options.mode, Mode::WithoutMatch | Mode::Json) {
+    if selects_none && options.mode != Mode::WithoutMatch {
         return NOT_MATCHED;
     }
     let totals = pool::search_all(options);
-    if options.mode == Mode::Json {
+    if options.mode == Mode::Json && !options.is_quiet {
         output::write(&json::summary(&totals));
     }
     if totals.failed {

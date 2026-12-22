@@ -38,12 +38,13 @@ everywhere, and accepts grep's options but for `-r`, `-R`, `-Z` and a few others
 
 ## What zgrep does and RiftGrep follows
 
-- Status 0 for a selected line, 1 for none, 2 for an error even if lines were selected; with `-q`, a match wins.
+- Status 0 for a selected line, 1 for none, 2 for an error even if lines were selected.
 - `file:line` for several files. The last line gets a newline if it has none. A carriage return is part of the line.
 - An empty pattern matches every line. A line can go across two members.
 - What comes before the damage in a broken file is still searched.
 - `-L` succeeds if a line was selected, as in GNU grep since 3.5, and not if a file was listed.
-- `-l` and `-L` win over `-c`. With `-m 0`, or `-v` and an empty pattern, nothing is read or printed.
+- `-l` and `-L` win over `-c`. With `-m 0`, or `-v` and an empty pattern, nothing is read or printed, and the status is 1.
+  Only `-L` still opens the files and names those that it can read.
 - "binary file matches" goes to standard error, and `-s` doesn't hide it.
 
 `tests/cli/differential.py --zgrep` compares RiftGrep with zgrep on random files and options, and with grep if no file is
@@ -53,11 +54,17 @@ compressed.
 
 | Case | zgrep | RiftGrep |
 |---|---|---|
+| `-q` with a match and also an error | Status 2 in zgrep 1.14, 0 in grep itself | 0, as in grep |
 | Garbage after the last member | Searches it as text | Warns and ignores it, as gzip does |
-| What makes a file binary | GNU grep's heuristics, which also look at the encoding and at its buffers | A zero byte in the first 64 KiB, or in a line that would be printed |
+| What makes a file binary | GNU grep's heuristics, which also look at the encoding and at its buffers | A zero byte in the first 64 KiB of a file, or in a line that would be printed. For a pipe, only the second |
 | `-m` on standard input | grep leaves the input after the last line it took | How much was read isn't defined |
 | Links in a directory | `grep -r` follows none, `-R` all | Follows none; those given as arguments are followed |
 | A pattern with regular expression syntax | Is one | Is an error without `-F` |
 
-`--json` has the form of `ripgrep --json`, but for two things: there are no times in it, and a file is always searched as
-text, so `binary_offset` is `null`. A byte order mark isn't removed, and UTF-16 isn't converted.
+`--json` has the form of `ripgrep --json`, but for these things:
+
+- There are no times: `elapsed` and `elapsed_total` are missing.
+- A file is always searched as text, so `binary_offset` is `null`. A byte order mark isn't removed, and UTF-16 isn't converted.
+- With `-q`, nothing is printed, while ripgrep prints the summary.
+
+`tests/cli/differential.py --rg` compares all else with ripgrep, on random files and options.

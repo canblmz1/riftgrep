@@ -188,7 +188,7 @@ fn any(
         }
         let after = bits.skip((total - NUMBER) as u64);
         let Some((back, more)) = tables.back.number(distances(), after) else {
-            return Err(Stop::Invalid)
+            return Err(if after.count < 15 { Stop::Truncated } else { Stop::Invalid })
         };
         (after, step.number(bits.word), back, more)
     };
@@ -217,29 +217,29 @@ pub fn symbols(
     mut end: usize,
 ) -> (Bits, usize, Stop)
 {
+    // A symbol whose bits aren't all there. Those that are stay in `bits`.
+    let missing = if is_last { Stop::Truncated } else { Stop::Input };
     'turns: loop {
         if window.len() - end < SLACK {
             return (bits, end, Stop::Room);
-        }
-        if !is_last && input.len() - bits.next < 8 {
-            return (bits, end, Stop::Input);
         }
         bits = bits.fill(input);
         let (step, total) = match find(tables, bits) {
             Found::Entry(step, total) => (step, total),
             Found::End(length) => {
                 return if length > bits.count {
-                    (bits, end, Stop::Truncated)
+                    (bits, end, missing)
                 } else {
                     (bits.skip(length), end, Stop::End)
                 };
             }
             Found::Nothing => {
-                return (bits, end, if bits.count < 15 { Stop::Truncated } else { Stop::Invalid });
+                return (bits, end, if bits.count < 15 { missing } else { Stop::Invalid });
             }
         };
         let mut reached = match any(tables, bits, step, total, window, end) {
             Ok(reached) => reached,
+            Err(Stop::Truncated) => return (bits, end, missing),
             Err(stop) => return (bits, end, stop),
         };
         if input.len() - reached.0.next >= 8 && reached.1 > AWAY && window.len() - reached.1 >= SLACK {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """cases.py BINARY: fixed cases of riftgrep's command line: errors, statuses, standard input, directories and limits."""
-import gzip, json, os, pathlib, struct, subprocess, sys, tempfile, zlib
+import gzip, json, os, pathlib, struct, subprocess, sys, tempfile, threading, zlib
 
 TEXT = b"one ERROR here\ntwo\nthree error\nfour ERROR ERROR"
 checks = failures = 0
@@ -27,7 +27,7 @@ def main():
             "invalid.gz": packed[:10] + b"\xff" * 50, "zlib.gz": zlib.compress(TEXT),
             "binary-start": b"\0" + b"a" * 262142 + b"\nERROR\n", "binary-line": b"b\n" * 200_000 + b"an ERROR\n\0 ERROR\nERROR\n",
             "binary-late": b"b\n" * 200_000 + b"\0\nan ERROR\n",
-            "crlf": b"an ERROR\r\nok\r\n", "utf8": "ğüş İstanbul ERROR 🙂\n".encode(), "latin": b"caf\xe9 ERROR\n",
+            "crlf": b"an ERROR\r\nok\r\n", "late-damage.gz": gzip.compress(b"an ERROR\n" + b"x\n" * 150_000)[:-8] + bytes(8), "utf8": "ğüş İstanbul ERROR 🙂\n".encode(), "latin": b"caf\xe9 ERROR\n",
             "long.gz": gzip.compress(b"x" * 3_000_000 + b"ERROR" + b"y" * 2_000_000 + b"\nshort ERROR\n"),
             "name.gz": b"\x1f\x8b\x08\x08" + bytes(6) + b"n" * 300_000 + b"\0" + packed[10:],
             "header-crc.gz": full, "wrong-header-crc.gz": full[:-len(packed) + 10 - 2] + b"??" + packed[10:],
@@ -74,6 +74,10 @@ def main():
         check("-s|ERROR|garbage.gz", three)
         check("-s|ERROR|crc.gz", three, 2)
         check("ERROR|zlib.gz", b"", 1)
+        # A search that ends early doesn't get to the damage, whatever the same thread searched before.
+        check("-m1|ERROR|late-damage.gz", b"an ERROR\n")
+        check("-m1|-j1|-h|ERROR|long.gz|late-damage.gz", b"x" * 3_000_000 + b"ERROR" + b"y" * 2_000_000 + b"\nan ERROR\n")
+        check("-c|ERROR|late-damage.gz", b"1\n", 2, b"checksum")
         check("ERROR|missing|one", b"", 2, b"missing: ")
         check("-s|ERROR|missing|a.gz", b"a.gz:one ERROR here\na.gz:four ERROR ERROR\n", 2)
         check("-j1|-q|ERROR|missing|a.gz", b"", 0, b"missing")
@@ -88,6 +92,8 @@ def main():
         check("ERROR|binary-start", b"", 0, b"binary-start: binary file matches")
         check("ERROR|binary-line", b"an ERROR\n", 0, b"binary-line: binary file matches")
         check("ERROR|binary-late", b"an ERROR\n")
+        check("ERROR", b"ERROR one\nERROR two\n", stdin=files["binary.gz"])
+        check("ERROR", b"ERROR one\n", 0, b"(standard input): binary file matches", stdin=b"ERROR one\n\0 ERROR\nERROR two\n")
         check("-l|ERROR|binary.gz", b"binary.gz\n")
         check("-a|ERROR|binary.gz", b"ERROR one\nERROR two\n")
         check("-c|ERROR|binary.gz", b"2\n")
@@ -119,6 +125,11 @@ def main():
         check("-m|0|ERROR|a.gz", b"", 1)
         check("-m|0|-c|ERROR|a.gz", b"", 1)
         check("-vc||a.gz", b"", 1)
+        check("-m|0|ERROR|a.gz|missing", b"", 1)
+        check("--json|-m|0|ERROR|a.gz|missing", b"", 1)
+        check("-L|-m|0|ERROR|a.gz|missing", b"a.gz\n", 2, b"missing")
+        check("-q|--json|ERROR|a.gz", b"")
+        check("-q|--json|NOWHERE|a.gz", b"", 1)
         check("--json|-c|x|a.gz", b"", 2, b"can't be used with")
         check("--max-count=1|--count|ERROR|a.gz", b"1\n")
         check("-e|two|-e|three|a.gz", b"two\nthree error\n")
@@ -138,9 +149,11 @@ def main():
         check("--json|ERROR|latin", None, test=lambda it: [json.loads(line)["type"] for line in it.splitlines()] ==
               ["begin", "match", "end", "summary"] and json.loads(it.splitlines()[1])["data"]["lines"] == {"bytes": "Y2Fm6SBFUlJPUgo="})
 
+        check("--json|ERROR|missing|one", None, 2, b"missing", test=lambda it: json.loads(it)["data"]["stats"]["searches"] == 1)
+
         # What a stream has so far is searched before the rest comes.
         global checks, failures
-        for contents in (b"an ERROR\n", gzip.compress(b"an ERROR\n" * 3000)):
+        for contents in (b"an ERROR\n", gzip.compress(b"an ERROR\n"), gzip.compress(b"an ERROR\n" * 3000)):
             for words in (["-q"], ["-l"], ["-m1"]):
                 checks += 1
                 run = subprocess.Popen([binary, *words, "ERROR"], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -157,14 +170,28 @@ def main():
                 if not good:
                     failures += 1
                     print(f"FAILED: {words} waits for the end of a stream")
-        if os.name != "nt":
+        # So is what it has so far of its lines written, and it doesn't matter how a stream comes in parts.
+        for parts in ([b"an ERROR\n", b"\0\n", b"two ERROR\n"], [gzip.compress(b"an ERROR\n"), gzip.compress(b"\0\ntwo ERROR\n")]):
             checks += 1
-            (folder / "log").write_bytes(b"x\n" * 200_000)
-            with open(folder / "log", "ab") as out:
-                run = subprocess.run([binary, "x", "log"], cwd=folder, stdout=out, stderr=subprocess.PIPE, timeout=10)
-            if run.returncode != 2 or b"also the output" not in run.stderr or (folder / "log").stat().st_size != 400_000:
+            run = subprocess.Popen([binary, "ERROR"], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            guard = threading.Timer(10, run.kill); guard.start()
+            run.stdin.write(parts[0]); run.stdin.flush()
+            first = run.stdout.readline()
+            for part in parts[1:]:
+                run.stdin.write(part); run.stdin.flush()
+            rest, message = run.communicate(); guard.cancel()
+            if (run.returncode, first, rest, message) != (0, b"an ERROR\n", b"two ERROR\n", b""):
                 failures += 1
-                print(f"FAILED: input is the output: {run.returncode} {run.stderr[:200]}")
+                print(f"FAILED: a stream in parts: status {run.returncode}, {first}, {rest}, {message}")
+        if os.name != "nt":
+            for words, stdin in ((["x", "log"], None), (["x"], "log")):
+                checks += 1
+                (folder / "log").write_bytes(b"x\n" * 200_000)
+                with open(folder / "log", "ab") as out, open(folder / (stdin or "a.gz"), "rb") as source:
+                    run = subprocess.run([binary, *words], cwd=folder, stdin=source, stdout=out, stderr=subprocess.PIPE, timeout=10)
+                if run.returncode != 2 or b"also the output" not in run.stderr or (folder / "log").stat().st_size != 400_000:
+                    failures += 1
+                    print(f"FAILED: input is the output: {words}, {run.returncode} {run.stderr[:200]}")
 
         # A reader that stops early ends it, without a message.
         checks += 1
