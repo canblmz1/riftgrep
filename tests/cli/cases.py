@@ -15,6 +15,9 @@ def main():
         wrong = bytearray(packed); wrong[-6] ^= 1
         short = bytearray(packed); short[-1] ^= 1
         big = b"".join(b"line %d ERROR\n" % i for i in range(60_000))
+        # Every optional field: an extra field, a name, a comment and the header's own checksum.
+        full = b"\x1f\x8b\x08\x1e" + bytes(6) + struct.pack("<H", 40_000) + b"e" * 40_000 + b"name\0" + b"comment\0"
+        full += struct.pack("<H", zlib.crc32(full) & 0xffff) + packed[10:]
         files = {
             "a.gz": packed, "plain.log": TEXT, "crc.gz": bytes(wrong), "length.gz": bytes(short),
             "cut.gz": gzip.compress(big)[:-5000], "trailer.gz": packed[:-3], "garbage.gz": packed + b"not gzip",
@@ -25,6 +28,7 @@ def main():
             "crlf": b"an ERROR\r\nok\r\n", "utf8": "ğüş İstanbul ERROR 🙂\n".encode(), "latin": b"caf\xe9 ERROR\n",
             "long.gz": gzip.compress(b"x" * 3_000_000 + b"ERROR" + b"y" * 2_000_000 + b"\nshort ERROR\n"),
             "name.gz": b"\x1f\x8b\x08\x08" + bytes(6) + b"n" * 300_000 + b"\0" + packed[10:],
+            "header-crc.gz": full, "wrong-header-crc.gz": full[:-len(packed) + 10 - 2] + b"??" + packed[10:],
             "tree/b/deep.gz": packed, "tree/a.log": TEXT, "tree/c/none.gz": gzip.compress(b"nothing\n"), "tree/B.gz": packed,
         }
         for path, contents in files.items():
@@ -43,7 +47,7 @@ def main():
                       f"\n  expected {(output or b'')[:200]}\n  messages {run.stderr[:300]}, expected {error}")
 
         three = b"one ERROR here\nfour ERROR ERROR\n"
-        for path in ["a.gz", "plain.log", "misnamed.txt", "misnamed.gz", "zeros.gz", "name.gz"]:
+        for path in ["a.gz", "plain.log", "misnamed.txt", "misnamed.gz", "zeros.gz", "name.gz", "header-crc.gz"]:
             check(f"ERROR|{path}", three)
         check("ERROR|-|a.gz", b"(standard input):has ERROR\na.gz:one ERROR here\na.gz:four ERROR ERROR\n", stdin=b"has ERROR")
         check("ERROR", three, stdin=packed)
@@ -53,6 +57,7 @@ def main():
 
         # Damage: what comes before it is searched, and the status tells.
         check("ERROR|crc.gz", three, 2, b"crc.gz: invalid compressed data: checksum")
+        check("ERROR|wrong-header-crc.gz", b"", 2, b"header's checksum")
         check("ERROR|length.gz", three, 2, b"length.gz: invalid compressed data: length")
         check("ERROR|trailer.gz", three, 2, b"trailer.gz: unexpected end")
         check("ERROR|cut.gz", None, 2, b"cut.gz: unexpected end", test=lambda it: len(it) > 100_000 and big.startswith(it[:-1]))

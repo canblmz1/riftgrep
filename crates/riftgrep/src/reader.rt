@@ -73,6 +73,7 @@ fn describe(problem: Problem) -> &'static str {
         Problem::Truncated => "unexpected end of compressed data",
         Problem::Checksum => "invalid compressed data: checksum doesn't match",
         Problem::Length => "invalid compressed data: length doesn't match",
+        Problem::Header => "invalid compressed data: header's checksum doesn't match",
         Problem::Unsupported => "unsupported gzip method or flags",
     }
 }
@@ -174,13 +175,8 @@ impl<'a> Reader<'a> {
                 }
                 Ok((end, Pause::End)) => {
                     self.end = end;
-                    if self.is_last {
-                        self.is_over = true;
-                        return;
-                    }
-                    if let Err(error) = self.read_input() {
-                        return self.fail(error.to_string());
-                    }
+                    self.is_over = true;
+                    return;
                 }
                 Ok((end, Pause::Garbage)) => {
                     self.end = end;
@@ -201,11 +197,6 @@ impl<'a> Reader<'a> {
         self.buffers.input.copy_within(taken..self.filled, 0);
         self.buffers.gunzip.input_moved(taken);
         self.filled -= taken;
-        // Only the header of a member can need more than this, if it has a very long name.
-        let len = self.buffers.input.len();
-        if self.filled == len {
-            self.buffers.input.resize(2 * len, 0);
-        }
         let count = self.handle.read(&mut self.buffers.input[self.filled..])?;
         self.filled += count;
         self.is_last = count == 0;

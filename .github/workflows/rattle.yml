@@ -74,6 +74,7 @@ jobs:
           - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
           - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
           - { name: checksum, run: "$B/kernels crc $SEED 20000" }
+          - { name: decoder, run: "bash tests/kernels/decoder.sh $B/kernels $SEED" }
     name: "test: ${{ matrix.name }}"
     steps:
       - uses: actions/checkout@v7

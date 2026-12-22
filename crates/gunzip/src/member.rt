@@ -29,6 +29,8 @@ pub enum Problem {
     Checksum,
     /// The contents don't have the length that the file gives.
     Length,
+    /// The header doesn't have the checksum that it gives.
+    Header,
     /// Another method than deflate, or a flag that has no meaning yet.
     Unsupported,
 }
@@ -46,7 +48,12 @@ pub enum Pause {
 
 #[derive(Clone, Copy)]
 enum Stage {
+    /// The first ten bytes of a header.
     Start,
+    /// The optional fields that `flags` still has.
+    Fields,
+    /// This many bytes of an extra field are left.
+    Extra(usize),
     Body,
     Trailer,
     Between,
@@ -57,6 +64,8 @@ pub struct Gunzip {
     inflater: Inflater,
     folding: Folding,
     stage: Stage,
+    flags: u8,
+    /// Of the member's header or contents so far.
     checksum: u32,
     length: u32,
     size: usize,
@@ -81,45 +90,8 @@ fn after_zero(input: &[u8], mut at: usize) -> Option<usize> {
     None
 }
 
-/// Where the body of a member starts, or `None` if the input doesn't have all of its header.
-fn after_header(input: &[u8], start: usize) -> Result<Option<usize>, Problem> {
-    if input.len() - start < 10 {
-        return Ok(None);
-    }
-    let flags = input[start + 3];
-    if input[start + 2] != 8 || flags & RESERVED != 0 {
-        return Err(Problem::Unsupported);
-    }
-    let mut at = start + 10;
-    if flags & HAS_EXTRA != 0 {
-        if input.len() - at < 2 {
-            return Ok(None);
-        }
-        let len = load16(input, at) as usize;
-        if input.len() - at - 2 < len {
-            return Ok(None);
-        }
-        at += 2 + len;
-    }
-    if flags & HAS_NAME != 0 {
-        match after_zero(input, at) {
-            Some(after) => at = after,
-            None => return Ok(None),
-        }
-    }
-    if flags & HAS_COMMENT != 0 {
-        match after_zero(input, at) {
-            Some(after) => at = after,
-            None => return Ok(None),
-        }
-    }
-    if flags & HAS_CHECKSUM != 0 {
-        if input.len() - at < 2 {
-            return Ok(None);
-        }
-        at += 2;
-    }
-    Ok(Some(at))
+fn needs_input(is_last: bool, end: usize) -> Result<(usize, Pause), (usize, Problem)> {
+    if is_last { Err((end, Problem::Truncated)) } else { Ok((end, Pause::Input)) }
 }
 
 impl Gunzip {
@@ -128,6 +100,7 @@ impl Gunzip {
             inflater: Inflater::new(),
             folding: Folding::new(),
             stage: Stage::Start,
+            flags: 0,
             checksum: 0,
             length: 0,
             size: 0,
@@ -153,7 +126,14 @@ impl Gunzip {
         }
     }
 
-    /// Whether input that was read is still needed from this place on.
+    /// Takes a part of a header.
+    fn take(&mut self, crc: &Crc, input: &[u8], to: usize) {
+        let part = input.split_at(to).0.split_at(self.at).1;
+        self.checksum = crc.update(&mut self.folding, self.checksum, part);
+        self.at = to;
+    }
+
+    /// Input that was read is still needed from this place on. That is never more than about 1 KiB.
     pub fn keeps_from(&self) -> usize {
         self.at
     }
@@ -175,19 +155,57 @@ impl Gunzip {
         'stages: loop {
             match self.stage {
                 Stage::Start => {
-                    match after_header(input, self.at) {
-                        Err(problem) => return Err((end, problem)),
-                        Ok(None) => {
-                            return if is_last { Err((end, Problem::Truncated)) } else { Ok((end, Pause::Input)) };
+                    if input.len() - self.at < 10 {
+                        return needs_input(is_last, end);
+                    }
+                    self.flags = input[self.at + 3];
+                    if input[self.at + 2] != 8 || self.flags & RESERVED != 0 {
+                        return Err((end, Problem::Unsupported));
+                    }
+                    self.checksum = 0;
+                    self.take(crc, input, self.at + 10);
+                    self.stage = Stage::Fields;
+                }
+                Stage::Fields => {
+                    let left = input.len() - self.at;
+                    if self.flags & HAS_EXTRA != 0 {
+                        if left < 2 {
+                            return needs_input(is_last, end);
                         }
-                        Ok(Some(after)) => {
-                            self.at = after;
-                            self.inflater.start(after, self.size);
-                            self.checksum = 0;
-                            self.length = 0;
-                            self.base = end;
-                            self.stage = Stage::Body;
+                        self.stage = Stage::Extra(load16(input, self.at) as usize);
+                        self.take(crc, input, self.at + 2);
+                        self.flags &= !HAS_EXTRA;
+                    } else if self.flags & (HAS_NAME | HAS_COMMENT) != 0 {
+                        // Neither is kept, so their length doesn't matter.
+                        let Some(after) = after_zero(input, self.at) else {
+                            self.take(crc, input, input.len());
+                            return needs_input(is_last, end);
+                        };
+                        self.take(crc, input, after);
+                        self.flags &= if self.flags & HAS_NAME != 0 { !HAS_NAME } else { !HAS_COMMENT };
+                    } else if self.flags & HAS_CHECKSUM != 0 {
+                        if left < 2 {
+                            return needs_input(is_last, end);
                         }
+                        if load16(input, self.at) as u32 != self.checksum & 0xffff {
+                            return Err((end, Problem::Header));
+                        }
+                        self.at += 2;
+                        self.flags &= !HAS_CHECKSUM;
+                    } else {
+                        self.inflater.start(self.at, self.size);
+                        self.checksum = 0;
+                        self.length = 0;
+                        self.base = end;
+                        self.stage = Stage::Body;
+                    }
+                }
+                Stage::Extra(left) => {
+                    let count = left.min(input.len() - self.at);
+                    self.take(crc, input, self.at + count);
+                    self.stage = if count == left { Stage::Fields } else { Stage::Extra(left - count) };
+                    if count < left {
+                        return needs_input(is_last, end);
                     }
                 }
                 Stage::Body => {
@@ -208,7 +226,7 @@ impl Gunzip {
                 }
                 Stage::Trailer => {
                     if input.len() - self.at < 8 {
-                        return if is_last { Err((end, Problem::Truncated)) } else { Ok((end, Pause::Input)) };
+                        return needs_input(is_last, end);
                     }
                     if load32(input, self.at) != self.checksum {
                         return Err((end, Problem::Checksum));
