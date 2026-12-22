@@ -1,0 +1,79 @@
+// Copyright 2026 The RiftGrep authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! CRC-32 as gzip uses it (RFC 1952, 8), sixteen bytes at a time from tables.
+
+use bytes::load32;
+
+const POLYNOMIAL: u32 = 0xedb8_8320;
+
+/// Table `k` has the remainder of each byte with `k` zero bytes after it, at `256 * k`.
+#[derive(Drop)]
+pub struct Crc {
+    tables: Vec<u32>,
+}
+
+/// The remainder of one byte, a bit at a time.
+fn remainder(byte: u32) -> u32 {
+    let mut word = byte;
+    let mut i = 0;
+    'bits: while i < 8 {
+        word = word >> 1 ^ POLYNOMIAL & 0u32.wrapping_sub(word & 1);
+        i += 1;
+    }
+    word
+}
+
+impl Crc {
+    pub fn new() -> Crc {
+        let mut tables = vec![0u32; 4096];
+        let mut i = 0;
+        'first: while i < 256 {
+            tables[i] = remainder(i as u32);
+            i += 1;
+        }
+        'rest: while i < 4096 {
+            let before = tables[i - 256];
+            tables[i] = before >> 8 ^ tables[(before & 255) as usize];
+            i += 1;
+        }
+        Crc { tables }
+    }
+
+    /// The checksum of what `crc` is the checksum of, followed by `data`. That of nothing is 0.
+    #[inline(never)]
+    pub fn update(&self, crc: u32, data: &[u8]) -> u32 {
+        let t = self.tables.as_slice();
+        let mut word = !crc;
+        let mut at = 0;
+        'blocks: while data.len() - at >= 16 {
+            let a = load32(data, at) ^ word;
+            let b = load32(data, at + 4);
+            let c = load32(data, at + 8);
+            let d = load32(data, at + 12);
+            let first = t[3840 + (a & 255) as usize]
+                ^ t[3584 + (a >> 8 & 255) as usize]
+                ^ t[3328 + (a >> 16 & 255) as usize]
+                ^ t[3072 + (a >> 24) as usize];
+            let second = t[2816 + (b & 255) as usize]
+                ^ t[2560 + (b >> 8 & 255) as usize]
+                ^ t[2304 + (b >> 16 & 255) as usize]
+                ^ t[2048 + (b >> 24) as usize];
+            let third = t[1792 + (c & 255) as usize]
+                ^ t[1536 + (c >> 8 & 255) as usize]
+                ^ t[1280 + (c >> 16 & 255) as usize]
+                ^ t[1024 + (c >> 24) as usize];
+            let fourth = t[768 + (d & 255) as usize]
+                ^ t[512 + (d >> 8 & 255) as usize]
+                ^ t[256 + (d >> 16 & 255) as usize]
+                ^ t[(d >> 24) as usize];
+            word = first ^ second ^ third ^ fourth;
+            at += 16;
+        }
+        'tail: while at < data.len() {
+            word = word >> 8 ^ t[((word ^ data[at] as u32) & 255) as usize];
+            at += 1;
+        }
+        !word
+    }
+}
