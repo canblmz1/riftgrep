@@ -1,0 +1,82 @@
+# Searching gzip files without starting gzip, in a language that can prove things
+
+*Draft. Lines with RESULTS wait for measurements.*
+
+Our old logs are gzip files, and most tools treat them as an afterthought. `zgrep` is a shell script that starts a `gzip` and a `grep` for each
+file. `rg -z` starts a `gzip` for each file too. If you have one big file, that doesn't matter. If you have thousands of small ones, starting
+processes is most of what your computer does.
+
+RiftGrep decodes and searches in one process. It is written in Rattle, a research language from Anthropic that looks like Rust and
+can check proofs about your code. I wanted to know two things: how much there is to gain, and how far one gets with such a young language when
+nearly all the work is tight loops.
+
+RESULTS: the table, and one sentence on where RiftGrep loses.
+
+## The language says no
+
+Rattle's standard library can't start a process. So "no external gzip" wasn't only a goal; there was no other way. It also has no
+intrinsics: there are portable vectors, but nothing for carry-less multiplication, which is how every fast CRC-32 on x86 works.
+
+A gzip file has a CRC-32 of its contents, and a tool that skips it will some day search a damaged file and say "no match". So the checksum
+has to be computed, and it has to be fast.
+
+The way out is from a paper by Sam Russell, [Chorba](https://arxiv.org/abs/2412.16398). The remainder of a message doesn't change if you
+add a multiple of the CRC's polynomial to it. So if you find a multiple with few terms, you can take a byte off the front and add it in
+a few places further on, with exclusive ors alone. I searched for multiples whose terms are all a whole number of bytes apart, so that there are
+no shifts either, and found
+
+    1 + x^(8·2215) + x^(8·2866) + x^(8·3006)
+
+Each vector of 32 bytes is combined with those 140, 791 and 3006 bytes before it. The nearest is more than 128 bytes away, so four vectors
+can be done at once. In a development build under rustc on my laptop, the checksum went from about 2.5 GB/s to between 5 and 10,
+and decoding as a whole became 14% faster.
+
+## Decoding in parts
+
+Rattle comes with a fast DEFLATE decoder among its examples. It decodes a whole stream into one buffer, though, and a search tool
+that needs as much memory as the file has contents isn't much use. Making it stop at any point, even in the middle of a symbol, and go on later was the
+hardest part of the project. The price was its proofs, which are about whole streams.
+
+Now each thread has a window of 256 KiB, which fits into the second level of cache. The text is decoded, checksummed and searched while it is still there.
+
+## Three bugs that I liked
+
+**The benchmark that was too good.** ugrep searched 128 MB in 5 ms. It turned out that ugrep and GNU grep notice when their output goes to
+`/dev/null`, and stop at the first match, since nobody will see the rest. Look for this in your own benchmarks. Ours write to a file in memory now.
+
+**The endless file name.** A gzip header can have a file name, which ends at a zero byte. My first parser waited for all of the header.
+A file whose name never ends took all the memory there was.
+
+**The binary file that depended on the weather.** grep doesn't print lines of binary files. My first rule was "a zero byte before the end of what is in the
+window", so for a pipe, the answer depended on how much the writer had written so far.
+
+A model in Python found the last one, by comparing thousands of random files and options. The model has 118 lines and no
+idea of speed. I would write it first next time.
+
+## What about the proofs?
+
+I had expected to write about proofs of vector loops here. The more useful discovery was a smaller one. Plain Rattle doesn't check bounds
+at run time: you prove them, or a mistake is undefined behaviour. But Rattle also has a dialect that checks them, as Rust does, and there the compiler can prove
+by itself that memory stays intact. My fastest loops were first in plain Rattle, unproved, which gave me C's safety with extra steps. I measured
+what the checks cost, and couldn't find it in the noise. So everything without a proof has moved to the dialect.
+
+RESULTS: what was proved in the end, in the words of docs/verification.md.
+
+## Building a compiler that doesn't exist yet
+
+There are no binaries of Rattle's compiler. It is written in Rattle, and the first one is made by a proof checker that evaluates the compiler's own
+source, very slowly. That takes hours on a big machine and more than GitHub's limit of six hours on a free one, so our workflow
+stops, saves its state, and goes on in the next job.
+
+RESULTS: how long it took, and whether the hash equals the one that others report.
+
+## Should you use it?
+
+Not in production: Rattle is an unmaintained research preview, and RiftGrep only looks for fixed strings. If you need regular expressions or other
+formats, use [ugrep](https://github.com/Genivia/ugrep), which also decompresses by itself and was the hardest to beat. If your logs aren't compressed, use
+[ripgrep](https://github.com/BurntSushi/ripgrep).
+
+But if you look through a lot of `.gz` files and want to see how fast that can be, have a look. The benchmark is a few commands, and I would
+like to know where it is slower for you than it is for me.
+
+*RiftGrep is an independent project. It isn't made or endorsed by Anthropic.*

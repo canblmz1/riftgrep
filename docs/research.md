@@ -56,8 +56,8 @@ ours. They only suggest an order: ISA-L and libdeflate lead on x86-64, zlib-ng f
 
 - [Wikipedia page views](https://dumps.wikimedia.org/other/pageviews/readme.html): hourly gzip files, CC0
 - [GH Archive](https://www.gharchive.org/): hourly gzip files of GitHub's public events, in JSON lines
-- [NASA's web server log, July 1995](https://ita.ee.lbl.gov/html/contrib/NASA-HTTP.html): its host refuses connections from
-  GitHub's runners, so results from there don't have it
+- [NASA's web server log, July 1995](https://ita.ee.lbl.gov/html/contrib/NASA-HTTP.html): its host doesn't
+  always answer GitHub's runners, so some results don't have it
 - [Loghub](https://github.com/logpai/loghub) wasn't used, because its terms weren't clear enough to us
 
 ## The name

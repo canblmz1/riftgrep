@@ -1,0 +1,14 @@
+# Twitter / X
+
+*Draft. Lines with RESULTS wait for measurements.*
+
+1/ zgrep starts a gzip and a grep for every file. With thousands of rotated logs, that is most of the work. RiftGrep does it all in one process.
+RESULTS: one number, with the tool, its version and the workload. [chart]
+
+2/ It is written in Rattle, a research language like Rust that can check proofs. No carry-less multiplication there, so the CRC-32 is folded with nothing but
+XORs over a sparse multiple of the polynomial.
+
+3/ Best lesson: grep and ugrep stop at the first match if you send their output to /dev/null. Check your benchmarks.
+
+4/ Limits: fixed strings only, gzip only, x86-64 Linux only, and a research preview of a language, so not for production. What is proved and what isn't is
+written down. https://github.com/canblmz1/riftgrep
