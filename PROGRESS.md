@@ -9,7 +9,7 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 | Compiler built from pinned sources | Running on GitHub's runners |
 | Decoder, search kernels, command line | Written; tested under rustc |
 | The same, compiled by Rattle | Waiting for the compiler |
-| Proofs | The lemmas about bit masks are being checked; those about the code need the compiler |
+| Proofs | The lemmas for the line kernels and for the string search are checked. None of the code is yet, which needs the compiler |
 | Benchmark suite | Written; results wait for the Rattle build |
 | Release | Nothing published |
 

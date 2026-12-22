@@ -1,7 +1,7 @@
 # What is verified, and what isn't
 
-**RiftGrep as a whole is not verified,** and neither is any of its code yet. What has been checked is the mathematics that the proofs of the line
-kernels will use: [33 definitions and lemmas](https://github.com/canblmz1/riftgrep/actions/runs/51120895462), with no holes. This page says what each part rests on, and it
+**RiftGrep as a whole is not verified,** and neither is any of its code yet. What has been checked is the mathematics that proofs of the
+search kernels can use: [51 definitions and lemmas](https://github.com/canblmz1/riftgrep/actions/runs/51125133991), a few of them copied from Rattle's library, with no holes. This page says what each part rests on, and it
 changes only when a checked proof does. Six words are used, always in these senses:
 
 | Word | Meaning |
@@ -18,7 +18,7 @@ changes only when a checked proof does. Six words are used, always in these sens
 | Part | Contract | State |
 |---|---|---|
 | `scan/lines.rt`: `newlines`, `count_newlines`, `line_start`, `line_end` | Written, in `crates/scan/src/lines.rt` | Tested; the proof is in progress. This is the only plain Rattle here, so **its bounds are not checked at run time** |
-| `scan/needle.rt`: the search for a string | None yet | Checked and tested |
+| `scan/needle.rt`: the search for a string | None yet. The lemmas for one are in `Strings.antt` | Checked and tested |
 | DEFLATE decoder (`third_party/rattle-zlib`) | None. Upstream's proofs are about a decoder of whole streams, and don't carry over to our streaming one, so they were left out | Checked and tested |
 | `gunzip`: framing and CRC-32 | None | Checked and tested |
 | `riftgrep`: options, files, threads, output | None | Checked and tested |
@@ -38,7 +38,7 @@ search the wrong lines.
 
 A line in the table says "verified" only if a build with proofs on passes in CI, with no axioms and no holes. That is the job "prove" of
 [proofs.yml](../.github/workflows/proofs.yml), whose summary names the commit and the targets. If "prove" was skipped, nothing was proved, even though the run is green. `tools/check_lemmas.sh` is less than that: it
-runs the proof checker over the mathematics in `Masks.antt` and `Loops.antt` in `crates/scan/proofs`, without the code that the lemmas are for.
+runs the proof checker over the mathematics in `Masks.antt`, `Loops.antt` and `Strings.antt` in `crates/scan/proofs`, without the code that the lemmas are for.
 
 ## What stays trusted even then
 
