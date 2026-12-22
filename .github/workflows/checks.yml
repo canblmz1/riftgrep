@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: python3 tools/as_rust.py /tmp/rs
       - name: Compile with rustc
         env: { RUSTC_BOOTSTRAP: 1, RUSTFLAGS: "-Ctarget-cpu=x86-64-v3" }
@@ -26,7 +26,7 @@ jobs:
           cargo build --release --target-dir target-release & b=$!
           wait $a; wait $b
           mkdir out && cp target/checked/{kernels,riftgrep} out/ && cp target-release/release/riftgrep out/riftgrep-release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: rustc-build, path: /tmp/rs/out, retention-days: 5 }
   test:
     needs: build
@@ -43,8 +43,8 @@ jobs:
           - { name: checksum, run: "$B/kernels crc $SEED 20000" }
     name: "test: ${{ matrix.name }}"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { name: rustc-build, path: /tmp/bin }
       - run: chmod +x /tmp/bin/* && ${{ matrix.run }}
         env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }

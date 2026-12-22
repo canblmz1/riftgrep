@@ -14,8 +14,14 @@ LEVELS = ["INFO"] * 80 + ["DEBUG"] * 14 + ["WARN"] * 5
 TURKISH = "İstanbul bağlantı şifre güncellendi çağrı ölçüm üretim değişken ağ geçidi ışık kullanıcı oturumu".split()
 CHINESE = "连接 超时 服务器 用户 登录 数据库 请求 失败 成功 更新 缓存 队列".split()
 
-# Traffic of NASA's web server in July 1995, from the Internet Traffic Archive. It is free to redistribute.
-PUBLIC = {"nasa/access_log_Jul95.gz": "https://ita.ee.lbl.gov/traces/NASA_access_log_Jul95.gz"}
+# Traffic of NASA's web server in July 1995, from the Internet Traffic Archive; an hour of Wikipedia's page views, which
+# Wikimedia puts in the public domain (CC0); and an hour of GitHub's public events, from GH Archive. None is copied here.
+PUBLIC = {
+    "nasa/access_log_Jul95.gz": "https://ita.ee.lbl.gov/traces/NASA_access_log_Jul95.gz",
+    "wikipedia/pageviews-20251001-120000.gz":
+        "https://dumps.wikimedia.org/other/pageviews/2025/2025-10/pageviews-20251001-120000.gz",
+    "github/2025-10-01-3.json.gz": "https://data.gharchive.org/2025-10-01-3.json.gz",
+}
 
 
 def log(rng, size, sparse):
@@ -80,8 +86,14 @@ def make(out, seed, path, kind, arguments, level):
 
 
 def fetch(out, path, url):
-    with urllib.request.urlopen(url, timeout=120) as answer:
-        data = answer.read()
+    """Some hosts refuse some networks. A file that can't be had is left out, and so is its workload."""
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "benchmark-datasets/1"})
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            data = answer.read()
+    except OSError as error:
+        print(f"left out {path}: {url}: {error}")
+        return None
     contents = gzip.decompress(data)
     (out / path).parent.mkdir(parents=True, exist_ok=True)
     (out / path).write_bytes(data)
@@ -98,7 +110,7 @@ def main():
         futures = [pool.submit(make, options.out, options.seed, *plan) for plan in plans(options.scale)]
         if options.public:
             futures += [pool.submit(fetch, options.out, path, url) for path, url in PUBLIC.items()]
-        files = dict(sorted(future.result() for future in futures))
+        files = dict(sorted(it for it in (future.result() for future in futures) if it))
     manifest = {"seed": options.seed, "scale": options.scale, "zlib": zlib.ZLIB_RUNTIME_VERSION, "files": files}
     (options.out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"{len(files)} files, {sum(it['bytes'] for it in files.values()) >> 20} MiB, "

@@ -82,7 +82,9 @@ def round_of(seed, folder, binary, with_zgrep):
     if run.returncode != status or not same(run.stdout, want, flags) or run.stderr:
         trouble = f"seed {seed}: {command}\n  status {run.returncode}, expected {status}\n  {run.stderr[:300]}\n  " \
                   f"{len(run.stdout)} bytes, expected {len(want)}\n  {run.stdout[:200]}\n  {want[:200]}"
-    if with_zgrep and not trouble:
+    # GNU grep stops before it reads any file when -v can't select a line, and so prints no count of 0.
+    is_shortcut = b"" in patterns and "-v" in flags
+    if with_zgrep and not trouble and not is_shortcut:
         other = subprocess.run(["zgrep", "-F", "-a", *words, *paths], cwd=folder, capture_output=True,
                                env={**os.environ, "LC_ALL": "C"})
         if (other.returncode, other.stdout) != (status, want):

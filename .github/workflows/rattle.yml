@@ -1,0 +1,98 @@
+# Builds RiftGrep with the Rattle compiler, and tests and measures what it built.
+name: Rattle
+on:
+  workflow_dispatch:
+    inputs:
+      toolchain_run: { type: string, default: "", description: "run of Toolchain to take the compiler from" }
+      artifact: { type: string, default: checkpoint-5 }
+      benchmark: { type: boolean, default: true }
+      scale: { type: string, default: "100" }
+  push:
+    branches: [main]
+    paths: ["crates/**", "third_party/**", "tools/build.sh", "tests/**", ".github/workflows/rattle.yml"]
+concurrency: { group: "rattle-${{ github.ref }}", cancel-in-progress: true }
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE: /home/runner/work/rattle-src
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      ready: ${{ steps.look.outputs.ready }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: echo "key=rattle-$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v6
+        with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}" }
+      - name: Take the compiler from a run of Toolchain
+        if: steps.cache.outputs.cache-hit != 'true' && inputs.toolchain_run != ''
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh run download ${{ inputs.toolchain_run }} -R ${{ github.repository }} -n ${{ inputs.artifact }} -D /tmp/checkpoint
+          tar -I 'zstd -T0' -xpf /tmp/checkpoint/checkpoint.tar.zst -C / "${SOURCE#/}/rattle/build/rattle"
+      - id: look
+        run: |
+          file="$SOURCE/rattle/build/rattle"
+          if [ -x "$file" ]; then sha256sum "$file"; echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::no compiler yet, so nothing was built"; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+  build:
+    needs: compiler
+    if: needs.compiler.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [riftgrep, kernels]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ needs.compiler.outputs.key }}", fail-on-cache-miss: true }
+      - name: Fetch the standard library
+        run: mv "$SOURCE/rattle/build/rattle" /tmp/rattle && rm -rf "$SOURCE" && bash toolchain/fetch.sh "$SOURCE" && install -D /tmp/rattle "$SOURCE/rattle/build/rattle"
+      - name: Build
+        run: time PROGRAM=${{ matrix.program }} bash tools/build.sh "$SOURCE" "out/${{ matrix.program }}" -O3 --whole-program
+      - run: ls -l out && sha256sum out/*
+      - uses: actions/upload-artifact@v7
+        with: { name: "rattle-build-${{ matrix.program }}", path: out, retention-days: 30 }
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
+          - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 4000 --seed $SEED" }
+          - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
+          - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
+          - { name: checksum, run: "$B/kernels crc $SEED 20000" }
+    name: "test: ${{ matrix.name }}"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { pattern: "rattle-build-*", merge-multiple: true, path: /tmp/bin }
+      - run: chmod +x /tmp/bin/* && ${{ matrix.run }}
+        env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }
+  benchmark:
+    needs: test
+    if: inputs.benchmark
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: rattle-build-riftgrep, path: /tmp/bin }
+      - run: chmod +x /tmp/bin/riftgrep && sudo apt-get update -q && sudo apt-get install -yq ripgrep ugrep isal
+      - run: python3 benchmarks/generate_datasets.py /tmp/data --scale ${{ inputs.scale }} --public
+      - run: python3 benchmarks/run.py /tmp/data /tmp/bin/riftgrep /tmp/results/warm.json --rounds 10 --label "warm cache"
+      - run: python3 benchmarks/run.py /tmp/data /tmp/bin/riftgrep /tmp/results/cold.json --rounds 5 --cold --only small-sparse,rotated-sparse,large-sparse --label "cold cache"
+      - uses: actions/upload-artifact@v7
+        with: { name: benchmark-results, path: /tmp/results }

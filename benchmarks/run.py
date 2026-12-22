@@ -24,6 +24,8 @@ WORKLOADS = {
     "long-lines": ("long-lines", '"level":"ERROR"', "-c", "lines of 1 MB"),
     "utf8": ("utf8", "şifre güncellendi", "-c", "Turkish and Chinese text"),
     "nasa": ("nasa", "shuttle/missions/sts-71", "-c", "NASA's web server log of July 1995"),
+    "wikipedia": ("wikipedia", "İstanbul", "", "an hour of Wikipedia's page views"),
+    "github": ("github", "segmentation fault", "-c", "an hour of GitHub's public events, in JSON"),
 }
 
 
