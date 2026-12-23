@@ -11,7 +11,7 @@ python3 benchmarks/run.py /tmp/data build/riftgrep result.json
 python3 benchmarks/report.py result.json --charts charts
 ```
 
-This takes about 45 minutes and 1 GB. `--scale 20` makes the generated files a fifth as large, and `--only large-sparse,small-none` picks
+This takes about 40 minutes and 1 GB. `--scale 20` makes the generated files a fifth as large, and `--only large-sparse,small-none` picks
 workloads.
 
 ## What is measured
@@ -27,7 +27,8 @@ workloads.
 - The order of the tools is random in each round, so that a slow phase of the machine hits all alike.
 - The report has the median and the median absolute deviation (MAD). The raw data has every run, the commands, and the checksums of
   the files.
-- Memory is that of the largest process, by GNU time. For a pipeline it isn't the sum.
+- Memory is that of the largest process, by GNU time. For a pipeline it isn't the sum, and the shell that runs the pipeline is one of the processes. The
+  report says how much a program has that does nothing.
 - **Threads can't be compared fairly by their number alone.** A pipeline told to use one thread has two processes that run at the same time,
   and `rg -z` has a `gzip` beside each of its threads. The tables say how many can be busy at once, and how much processor time all of
   them took together. A single file gives RiftGrep and ugrep only one thread's work, whatever `-j` says.

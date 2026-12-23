@@ -157,16 +157,30 @@ def clean_up():
         pathlib.Path(OUTPUT + end).unlink(missing_ok=True)
 
 
+def timed(command):
+    """The command under GNU time. A shell that ran before the program would count with its own memory, so it is there only for a pipeline."""
+    timer = ["/usr/bin/time", "-f", "%M", "-o", OUTPUT + ".time"]
+    return [*timer, *script_of(command)] if " | " in command else ["bash", "-c", f"exec {shlex.join(timer)} {command}"]
+
+
 def largest_process(workload, name, command, data, checked):
     """KiB of its largest process, the most of three runs."""
     most = 0
     for _ in range(3):
         with open(OUTPUT, "wb") as output, open(OUTPUT + ".messages", "wb") as messages:
-            timed = ["/usr/bin/time", "-f", "%M", "-o", OUTPUT + ".time", *script_of(command)]
-            run = subprocess.run(timed, cwd=data, stdout=output, stderr=messages)
+            run = subprocess.run(timed(command), cwd=data, stdout=output, stderr=messages)
         same_again(workload, name, (run.returncode, os.path.getsize(OUTPUT + ".messages")), checked)
         most = max(most, int(open(OUTPUT + ".time").read().split()[-1]))
     return most
+
+
+def least_memory():
+    """KiB of a program that does nothing, and of a shell that runs a pipeline of such: no command can have less."""
+    found = {}
+    for name, command in {"program": "true", "pipeline": "true | true"}.items():
+        subprocess.run(timed(command), check=True)
+        found[name] = int(open(OUTPUT + ".time").read().split()[-1])
+    return found
 
 
 def first_line(command):
@@ -201,7 +215,7 @@ def main():
     chosen = [it for it in WORKLOADS if files_of(manifest, WORKLOADS[it][0]) and (not options.only or it in options.only.split(","))]
     result = {"label": options.label, "machine": machine(), "riftgrep": first_line(shlex.quote(riftgrep) + " --version"),
               "riftgrep_sha256": hashlib.sha256(pathlib.Path(riftgrep).read_bytes()).hexdigest(),
-              "cache": "cold" if options.cold else "warm", "load_before": os.getloadavg(),
+              "cache": "cold" if options.cold else "warm", "load_before": os.getloadavg(), "least_process_kib": least_memory(),
               "data": {**{key: value for key, value in manifest.items() if key != "files"},
                        "manifest_sha256": hashlib.sha256((options.data / "manifest.json").read_bytes()).hexdigest()}, "workloads": {}}
     rng, incomplete = random.Random(1), False

@@ -116,6 +116,8 @@ def main():
     print(f"- **Machine:** {machine['cpu']}, {machine['processors']} threads, {machine['memory_mib'] / 1024:.1f} GiB, {machine['system']}, Linux {machine['kernel']}")
     print("- **Versions:** " + result["riftgrep"] + "; " + "; ".join(machine["versions"].values()))
     print(f"- **Cache:** {result['cache']}. **Load before and after:** {result['load_before'][0]:.2f}, {result['load_after'][0]:.2f}")
+    least = {name: f"{kib / 1024:.1f} MiB" for name, kib in result["least_process_kib"].items()}
+    print(f"- **Memory:** a program that does nothing has {least['program']} here. For a pipeline, the shell that runs it counts too, with at least {least['pipeline']}.")
     print(f"- **Data:** seed {result['data']['seed']}, scale {result['data']['scale']}, zlib {result['data']['zlib']}\n")
     for name, entry in result["workloads"].items():
         print(table(name, entry))
