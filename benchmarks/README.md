@@ -3,14 +3,15 @@
 The results are in [BENCHMARKS.md](../BENCHMARKS.md), and the raw data in `results/`. This is how to make your own, on Linux.
 
 ```sh
-bash benchmarks/install_tools.sh /tmp/tools          # Ubuntu; rg, ugrep and rapidgzip in the newest versions
+bash benchmarks/install_tools.sh /tmp/tools          # Ubuntu; rg, ugrep and rapidgzip, newer than Ubuntu's
 export PATH=/tmp/tools/bin:$PATH
 python3 benchmarks/generate_datasets.py /tmp/data --public
-python3 benchmarks/verify_outputs.py /tmp/data build/riftgrep
-python3 benchmarks/run.py /tmp/data build/riftgrep result.json
+python3 benchmarks/verify_outputs.py /tmp/data bazel-bin/crates/riftgrep/riftgrep
+python3 benchmarks/run.py /tmp/data bazel-bin/crates/riftgrep/riftgrep result.json
 python3 benchmarks/report.py result.json --charts charts
 ```
 
+That program is the one that `bazel build //crates/riftgrep` proves and builds, as [docs/distribution.md](../docs/distribution.md) says. Any other can stand there.
 This takes about 40 minutes and 1 GB. `--scale 20` makes the generated files a fifth as large, and `--only large-sparse,small-none` picks
 workloads.
 

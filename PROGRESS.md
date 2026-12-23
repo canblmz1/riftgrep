@@ -30,6 +30,8 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
   them. The times weren't affected, but memory is now measured without the shell, and all of it was measured again.
 - The first try of the release workflow found that our own check of the verdict failed if the whole build came from the cache. It looks for the file in
   another way now.
+- Codex recomputed all 414 published measurements from the raw data, and every table was right. It had 19 findings about sentences around them, such as a folder of
+  half plain files that counted as compressed ones, and all are corrected.
 
 ## 2026-12-22
 

@@ -46,6 +46,7 @@ def main():
         names.sort(key=lambda it: it != sys.argv[1])
     CHARTS.mkdir(exist_ok=True)
     whole = ""
+    workloads = {it for name in names for it in json.loads((RESULTS / f"{name}-warm.json").read_text(encoding="utf-8"))["workloads"]}
     for number, name in enumerate(names):
         warm = json.loads((RESULTS / f"{name}-warm.json").read_text(encoding="utf-8"))
         for theme in report.THEMES:
@@ -55,7 +56,7 @@ def main():
             fill(ROOT / "README.md", picture("readme", "benchmarks/charts") + report.summary(warm, SHOWN) + "\n"
                  f"Medians of {len(next(iter(warm['workloads']['small-sparse']['tools'].values()))['wall'])} runs of the whole command, each tool with its fastest number "
                  f"of threads, files in the page cache. {about(warm)}. Versions: {versions(warm)}.\n\n"
-                 f"[BENCHMARKS.md](BENCHMARKS.md) has all {len(warm['workloads'])} workloads, {len(names) - 1} more machine{'s' * (len(names) != 2)}, and what these numbers can't say.\n")
+                 f"[BENCHMARKS.md](BENCHMARKS.md) has all {len(workloads)} workloads on {len(names)} machines, and what these numbers can't say.\n")
         whole += f"## {about(warm)}\n\n{picture(name, 'benchmarks/charts')}### Files in the page cache\n\n{report.summary(warm, list(warm['workloads']))}\n"
         files = [f"{name}-warm"]
         cold = RESULTS / f"{name}-cold.json"

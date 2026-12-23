@@ -3,8 +3,8 @@
 *Draft. The numbers come from BENCHMARKS.md.*
 
 Old logs are usually gzip files, and most tools treat them as an afterthought. `zgrep` is a shell script that starts a `gzip` and a `grep` for each
-file. `rg -z` starts a `gzip` for each file too. If you have one big file, that doesn't matter. If you have thousands of small ones, starting
-processes is most of what your computer does.
+file. `rg -z` starts a `gzip` for each file too. If you have one big file, that doesn't matter. If you have thousands of small ones, the cost per
+file is nearly everything: `gzip | grep` takes 1.1 s for 256 MB in one file, and 5.5 s for 43 MB in 5,000.
 
 RiftGrep decodes and searches in one process. It is written in Rattle, a research language from Anthropic that looks like Rust and
 can check proofs about your code. I wanted to know two things: how much there is to gain, and how far one gets with such a young language when
@@ -17,21 +17,21 @@ nearly all the work is tight loops.
 | One large log, few matches | 153 ms | `rapidgzip -P4 \| grep`: 212 ms | 1.39× | 1.11 s |
 | One large log that isn't compressed | 36.5 ms | `rg`: 15.6 ms | 0.43× | 152 ms |
 
-These are medians on an Intel Xeon 6975P-C with 4 threads. The aim was twice the speed of the best alternative. It is reached with many files, and not with one
-large file. On a log that isn't compressed, ripgrep takes 16 ms and RiftGrep 36 ms. [All numbers](https://github.com/canblmz1/riftgrep/blob/main/BENCHMARKS.md) are in the repository.
+These are medians on an Intel Xeon 6975P-C with 4 threads. The aim was twice the speed of the best alternative. It is reached with thousands of small files and in a few
+other workloads, and not in most searches of one large file. On a log that isn't compressed, ripgrep takes 16 ms and RiftGrep 36 ms. [All numbers](https://github.com/canblmz1/riftgrep/blob/main/BENCHMARKS.md) are in the repository.
 
 ## The language says no
 
 Rattle's standard library can't start a process. So "no external gzip" wasn't only a goal; there was no other way. It also has no
-intrinsics: there are portable vectors, but nothing for carry-less multiplication, which is how every fast CRC-32 on x86 works.
+intrinsics: there are portable vectors, but nothing for carry-less multiplication, which is how a fast CRC-32 usually works on x86.
 
 A gzip file has a CRC-32 of its contents, and a tool that skips it will some day search a damaged file and say "no match". So the checksum
 has to be computed, and it has to be fast.
 
 The way out is from a paper by Sam Russell, [Chorba](https://arxiv.org/abs/2412.16398). The remainder of a message doesn't change if you
 add a multiple of the CRC's polynomial to it. So if you find a multiple with few terms, you can take a byte off the front and add it in
-a few places further on, with exclusive ors alone. I searched for multiples whose terms are all a whole number of bytes apart, so that there are
-no shifts either, and found
+a few places further on, with exclusive ors alone. I searched for multiples whose terms are all a whole number of bytes apart, so that the folding
+needs no shifts either, and found
 
     1 + x^(8·2215) + x^(8·2866) + x^(8·3006)
 
@@ -42,7 +42,7 @@ and decoding as a whole became 14% faster.
 ## Decoding in parts
 
 Rattle comes with a fast DEFLATE decoder among its examples. It decodes a whole stream into one buffer, though, and a search tool
-that needs as much memory as the file has contents isn't much use. Making it stop at any point, even in the middle of a symbol, and go on later was the
+that needs as much memory as the file has contents isn't much use. Making it pause when only a part of the next symbol has arrived, and go on later, was the
 hardest part of the project. The price was its contracts, which are about whole streams.
 
 Now each thread has a window of 256 KiB, which fits into the second level of cache. The text is decoded, checksummed and searched while it is still there.
@@ -72,7 +72,7 @@ first next time.
 
 Plain Rattle doesn't check bounds at run time: you prove them, or a mistake is undefined behaviour. But Rattle also has a dialect that checks them, as Rust
 does, and there the compiler proves by itself that memory stays intact. My fastest loops were first in plain Rattle, unproved, which gave me C's safety with
-extra steps. I measured what checked arithmetic costs in rustc's build, and it was mostly less than a tenth of the time, and on one processor nothing. So everything moved to the dialect, but for the loops that find lines.
+extra steps. I measured what checked arithmetic costs in rustc's build, and it was at most a tenth of the time on compressed files, and on one processor nothing. So everything moved to the dialect, but for the loops that find lines.
 
 That made the first proof nearly free. The whole program, decoder and threads included, is proved to have no undefined behaviour, and I wrote
 nothing by hand for the parts in the dialect.
@@ -88,7 +88,7 @@ worth as much as the checker that accepts it, which is young as well.
 ## Building a compiler that doesn't exist yet
 
 There are no binaries of Rattle's compiler. It is written in Rattle, and the first one is made by a proof checker that evaluates the compiler's own
-source, very slowly. That takes hours on a big machine and more than GitHub's limit of six hours on a free one, so our workflow
+source, very slowly. That takes hours, and GitHub ends every job after six. So that it can't lose everything, our workflow
 stops, saves its state, and goes on in the next job.
 
 It took about four and a half hours in all. The last two stages compile the compiler with itself, and give the same file, byte for byte.
@@ -96,7 +96,7 @@ It took about four and a half hours in all. The last two stages compile the comp
 ## Should you use it?
 
 Not in production: Rattle is an unmaintained research preview, and RiftGrep only looks for fixed strings. If you need regular expressions or other
-formats, use [ugrep](https://github.com/Genivia/ugrep), which also decompresses by itself and was the hardest to beat. If your logs aren't compressed, use
+formats, use [ugrep](https://github.com/Genivia/ugrep), which also decompresses by itself and came next for many small files. If your logs aren't compressed, use
 [ripgrep](https://github.com/BurntSushi/ripgrep).
 
 But if you look through a lot of `.gz` files and want to see how fast that can be, have a look. The benchmark is a few commands, and I would

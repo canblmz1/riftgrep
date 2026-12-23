@@ -72,7 +72,7 @@ members on the first fuzzing run. Results of that build are never published as R
 
 ## 12. Release the program that was proved, and not one like it
 
-At first, `tools/build.sh` made the release with `--unproved`, and the proofs were checked beside it. But Rattle promises nothing for a program that is built
+At first, the release workflow took a program that `tools/build.sh` builds with `--unproved`, and the proofs were checked beside it. But Rattle promises nothing for a program that is built
 without proofs, where even safe code can corrupt memory if the compiler has a bug that a proof would catch. So the program that comes out of the proof is
 the one that is tested, measured and packaged. A release is proved a second time without stored results, and the two have to be equal.
 

@@ -17,7 +17,7 @@ A binary needs a processor with AVX2 (x86-64-v3: Intel since Haswell, AMD since 
 
 ## Building it yourself
 
-The compiler comes first, and takes hours. It needs 12 cores and 32 GiB to take 4 to 6 hours, or 16 GiB and more patience.
+The compiler comes first, and takes hours: about four and a half on GitHub's runners, which have 4 threads and 16 GiB.
 
 ```sh
 git clone https://github.com/canblmz1/riftgrep && cd riftgrep

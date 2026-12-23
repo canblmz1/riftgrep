@@ -1,20 +1,23 @@
 # Benchmarks
 
-What was measured is the program that is proved and released: `riftgrep_sha256` in the raw data is its hash, and the release workflow refuses to package another one.
+What was measured is the program that comes out of the proof. `riftgrep_sha256` in the raw data is its hash, and the release workflow refuses to package another one.
 Each command ran as a whole, with its output going to a file in memory, and was timed only if it printed the right lines.
 [benchmarks/README.md](benchmarks/README.md) has the method, the files and the commands to repeat it.
 
 ## What they show
 
-- **On compressed files, RiftGrep was the fastest of these tools in every workload**, 1.2 to 3.7 times as fast as the next one. The aim was twice as fast. That
-  was reached in 6 of 16 workloads on the AMD EPYC 7763 and 5 of 15 workloads on the Intel Xeon 6975P-C, mostly in those with many files.
+- **On compressed files, RiftGrep was the fastest of these tools in every workload**, 1.2 to 2.7 times as fast as the next one. The aim was twice as fast. That
+  was reached in 5 of 15 workloads on the AMD EPYC 7763 and 4 of 14 on the Intel Xeon 6975P-C, mostly in those with many files.
+- In the folder where half of the logs are plain, it was 3.4 to 3.7 times as fast as the next one. Fewer tools compete there, since `igzip` and `rapidgzip` read
+  no plain files.
 - **On text that isn't compressed, ripgrep wins**, by a factor of 2.1 to 2.3. It maps the file into memory, which Rattle's library can't do.
-- `zgrep` takes 3.1 to 7.8 times as long for a single file. For thousands of small ones it is 176 to 180 times, since it starts three processes for each.
-  With `xargs -P`, that is 76 to 84 times.
+- `zgrep` takes 3.1 to 7.8 times as long for a single file. For thousands of small ones it is 176 to 180 times, or 76 to 84 times with `xargs -P`. What counts there is
+  the cost per file, such as starting processes: `gzip | grep` takes 1.1 to 1.3 s for 256 MB in one file, and 5.5 to 9.8 s for 43 MB in 5,000 files.
 - A single file is searched by one thread. The next tool there is mostly `rapidgzip | grep`, which decodes on four threads and takes 3.2 to 5.5 times as
   much processor time. With more processors than these machines have, it may well win. That wasn't measured.
 - When files have to come from the disk, the lead is mostly smaller: 1.4 to 2.0 times as fast as the next tool.
-- RiftGrep had 0.8 to 2.4 MiB of memory, `ugrep -z` 6.3 to 8.3 and `rg -z` 5.3 to 8.7, not counting its `gzip` processes. `true`, which does nothing but load the C library, has 1.2 to 1.3.
+- The largest process of RiftGrep had 0.8 to 2.4 MiB of memory, that of `ugrep -z` 6.2 to 8.3 and that of `rg -z` 5.1 to 8.7. `true`, which does nothing but load the C
+  library, has 1.2 to 1.3.
 
 <!-- results -->
 ## Intel(R) Xeon(R) 6975P-C, 4 threads, 15 GiB, Ubuntu 24.04.5 LTS
@@ -102,4 +105,4 @@ All tools, with their spread, processor time and memory: [2026-12-23-epyc-7763-w
 - Several workloads have few matches or none, since that is how one searches old logs. The more lines a tool prints, the more its output costs.
 - A tool is shown with its fastest number of threads. How much processor time that took is in the full tables.
 - NASA's log is missing on the Intel machine, since its host didn't answer on that run.
-- `zgrep`, GNU grep and gzip are the versions of Ubuntu 24.04, as most people have them. ripgrep, ugrep and rapidgzip are the newest releases.
+- `zgrep`, GNU grep and gzip are the versions of Ubuntu 24.04, as most people have them. ripgrep, ugrep and rapidgzip are newer: `benchmarks/install_tools.sh` pins them.

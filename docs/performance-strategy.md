@@ -76,3 +76,29 @@ One log of 128 MB that isn't compressed, few matches, on a runner with an EPYC 9
 
 ripgrep maps the file into its memory, so the kernel copies nothing. Rattle's library can't map files. The copy of 128 MB is what separates `rg` from
 `rg -z` here, and RiftGrep has it too. For compressed files, this copy is of the few compressed bytes and doesn't matter.
+
+## What the compiler makes of it
+
+The same sources, compiled by Rattle and by rustc, on one thread, with 256 MB of generated log. Rattle's code checks its arithmetic, as its Rust dialect wants. rustc's
+code is shown without and with `-Coverflow-checks`, and both check indices. None of these builds is proved, so none is the program of
+[BENCHMARKS.md](../BENCHMARKS.md), and the sources are a little older. Medians, and the time relative to Rattle's:
+
+| Processor | Workload | Rattle | rustc | rustc, checked |
+|---|---|---:|---:|---:|
+| [EPYC 9V45](https://github.com/canblmz1/riftgrep/actions/runs/51296550730) | Few matches | 105.8 ms | 106.9 ms (1.01) | 106.1 ms (1.00) |
+| | Every line matches | 240.4 ms | 242.6 ms (1.01) | 243.7 ms (1.01) |
+| | Ignoring case | 112.3 ms | 113.2 ms (1.01) | 113.8 ms (1.01) |
+| | Compressed with level 1 | 105.5 ms | 106.9 ms (1.01) | 105.9 ms (1.00) |
+| | Not compressed | 15.6 ms | 15.6 ms (1.00) | 17.8 ms (1.14) |
+| [Xeon 6975P-C](https://github.com/canblmz1/riftgrep/actions/runs/51296961158) | Few matches | 144.9 ms | 134.1 ms (0.93) | 146.0 ms (1.01) |
+| | Every line matches | 269.6 ms | 257.0 ms (0.95) | 272.9 ms (1.01) |
+| | Ignoring case | 154.7 ms | 144.1 ms (0.93) | 159.1 ms (1.03) |
+| | Compressed with level 1 | 146.4 ms | 136.4 ms (0.93) | 147.8 ms (1.01) |
+| | Not compressed | 32.1 ms | 31.2 ms (0.97) | 33.5 ms (1.04) |
+| [Xeon Platinum 8573C](https://github.com/canblmz1/riftgrep/actions/runs/51297468389) | Few matches | 157.6 ms | 154.8 ms (0.98) | 162.2 ms (1.03) |
+| | Every line matches | 312.5 ms | 307.5 ms (0.98) | 321.1 ms (1.03) |
+| | Ignoring case | 170.2 ms | 164.4 ms (0.97) | 177.0 ms (1.04) |
+| | Compressed with level 1 | 159.4 ms | 154.4 ms (0.97) | 165.1 ms (1.04) |
+| | Not compressed | 36.7 ms | 33.8 ms (0.92) | 36.4 ms (0.99) |
+
+So on compressed files, Rattle's program is as fast as rustc's on the AMD processor, and 2 to 8% slower on the two from Intel. With the same checks as Rattle's, rustc's is as fast or up to 4% slower.

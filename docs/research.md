@@ -71,3 +71,6 @@ GitHub. This isn't a trademark search.
    factor. ugrep already works in one process and will be the hard case.
 2. For one large file, the decoder decides. RiftGrep can only win there if its decoder beats zlib by a clear margin.
 3. If the storage is slow, all tools take the same time.
+
+[BENCHMARKS.md](../BENCHMARKS.md) has what came out. The first two held: ugrep was next with small files, and for one large file the decoder decided. The third wasn't tested
+with slow storage. With an empty page cache on the runners' disks, the lead shrank to 1.4 to 2.0 times.

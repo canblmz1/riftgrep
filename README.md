@@ -38,7 +38,7 @@ compiler can check proofs. Rattle is a research preview, and so is this: **pleas
 
 Medians of 10 runs of the whole command, each tool with its fastest number of threads, files in the page cache. Intel(R) Xeon(R) 6975P-C, 4 threads, 15 GiB, Ubuntu 24.04.5 LTS. Versions: grep 3.11, gzip 1.12, rg 16.0.0, ugrep 7.8.5, igzip 2.31.0, rapidgzip 0.17.0.
 
-[BENCHMARKS.md](BENCHMARKS.md) has all 16 workloads, 1 more machine, and what these numbers can't say.
+[BENCHMARKS.md](BENCHMARKS.md) has all 17 workloads on 2 machines, and what these numbers can't say.
 <!-- /results -->
 
 ## Installation
@@ -87,14 +87,14 @@ $ riftgrep -n "deadline exceeded" rotated/service.log.00.gz
 | feed another program | `riftgrep --json ERROR logs/ \| jq ...` |
 | use fewer processors | `riftgrep -j 2 ERROR logs/` |
 
-`riftgrep --help` has all options. The status is 0 if a line was selected, 1 if none was, and 2 after an error. With `-q`, a match counts for more
+`riftgrep --help` lists the options. The status is 0 if a line was selected, 1 if none was, and 2 after an error. With `-q`, a match counts for more
 than an error. If the program that reads the output stops early, the status is 141, as for grep in a shell.
 
 ## Why
 
 Old logs are nearly always gzip files, and most tools treat them as an afterthought. `zgrep` starts three processes for each file, and `rg -z`
-starts one, which is most of the time if there are thousands of small files. Pipelines like `gzip -dc | grep` lose the file names.
-ugrep does decompress by itself, and is the tool to compare with.
+starts one. With thousands of small files, such costs are nearly all of the time: `gzip | grep` takes 1.1 s for 256 MB in one file, and 5.5 s for 43 MB in 5,000.
+Pipelines also lose the file names. ugrep does decompress by itself, and comes next with many small files.
 
 RiftGrep does one thing: it decodes gzip and searches the decoded text in the same thread and the same buffer, while it is still in the
 processor's cache. The second reason is curiosity: how far does a language with proofs get in a program whose work is all tight loops?
@@ -108,10 +108,11 @@ processor's cache. The second reason is curiosity: how far does a language with 
 ```
 
 - **Decoding**: the DEFLATE decoder of Rattle's zlib example, changed to work in parts. Its tables give several symbols for one lookup.
-- **Checksums**: each member's CRC-32 is checked. Rattle has no carry-less multiplication, so it is folded with exclusive ors over a sparse multiple of
+- **Checksums**: the CRC-32 of each member that is read to its end is checked. Rattle has no carry-less multiplication, so it is folded with exclusive ors over a sparse multiple of
   the polynomial.
 - **Searching**: 32 places at a time, by the two bytes of the pattern that logs have least often.
-- **Memory**: a window of 256 KiB for each thread, which grows only for longer lines, and the names in the folders that are being searched.
+- **Memory**: for each thread, 128 KiB of input, 256 KiB of decoded text, which grow only for longer lines, up to 1 GiB, and the decoder's tables. Output that waits
+  for its turn takes at most 16 MiB. The names in the folders that are being searched come on top.
 - **Output**: in the same order for any number of threads.
 
 [docs/architecture.md](docs/architecture.md) goes further, and [DECISIONS.md](DECISIONS.md) has the reasons and what was rejected.
@@ -144,8 +145,8 @@ script works out from the files. The files are generated from a fixed seed, plus
 [docs/verification.md](docs/verification.md) says of each part what is proved, what is checked at run time and what is only tested. In short:
 
 - **Proved of the whole program**: it has no undefined behaviour. The contents of a file, however damaged, can't make it corrupt memory. It can still stop with an error.
-- **Proved of the search**: the string is found at its first place or isn't there, and lines are found and counted correctly.
-- **Only tested**: everything else, such as that the decoder unpacks correctly and that options do what they say. The tests compare with zgrep, grep, Python's zlib
+- **Proved of the search kernels**: the one for strings returns the first place or says that there is none, and those for lines find and count them correctly.
+- **Only tested**: everything else, such as that the decoder unpacks correctly, that the right lines are printed, and that options do what they say. The tests compare with zgrep, grep, Python's zlib
   and a small model, on random files, random options and damaged files.
 
 The proofs rest on Rattle's proof checker, its front end and its models of x86 and Linux, which are young, and on assumptions about the machine, such as that
