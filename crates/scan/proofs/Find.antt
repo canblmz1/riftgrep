@@ -1,0 +1,187 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The steps of the search for a string, in the terms of their goals.
+
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use TrailingZeros
+from Rattle.scan.crate.proofs.Lines use element
+from Rattle.scan.crate.proofs.Loops use before_or_after
+from Rattle.scan.crate.proofs.Strings use
+    Excluded, before_lowest, block_done, cleared, excluded, missing_join, smaller, within
+from Rattle.scan.specs use IsAt, IsFirst, Missing, bitmask, both, lanes
+from native.Bits use test_bit
+from native.Bool use eqb
+from native.List use drop, get_elem?, get_or, get_or-drop, length, lengths, replicate, take, take-take
+from std.Bool use Bool, false
+from std.List use List, zip_with
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+-- What a slice of a vector has at a place, the vector has too.
+value_of : (own elements : List ℕ) (at value : ℕ)
+    → elements ≡ own
+    → get_elem? elements at ≡ some value
+    → get_or own at 0 ≡ value
+value_of own elements at value same found =
+    ap (λ xs. get_or xs at 0) (sym same) ∙ element elements at value found
+
+-- ---- `is_at`
+
+equation : (bytes folds text rest own_bytes own_folds : List ℕ) (at i x fold byte : ℕ)
+    → rest ≡ drop at text
+    → own_bytes ≡ bytes
+    → own_folds ≡ folds
+    → get_elem? rest i ≡ some x
+    → get_elem? own_folds i ≡ some fold
+    → get_elem? own_bytes i ≡ some byte
+    → (bit_or (get_or text (at + i) 0) (get_or folds i 0) ≡ bit_or x fold) × (get_or bytes i 0 ≡ byte)
+equation bytes folds text rest own_bytes own_folds at i x fold byte is_rest is_bytes is_folds at_x at_fold at_byte =
+    (ap₂ bit_or (sym (get_or-drop at text i 0) ∙ value_of (drop at text) rest i x is_rest at_x)
+        (value_of folds own_folds i fold is_folds at_fold),
+      value_of bytes own_bytes i byte is_bytes at_byte)
+
+pub same_next : (bytes folds text rest own_bytes own_folds : List ℕ) (at i next x fold byte : ℕ)
+    → rest ≡ drop at text
+    → own_bytes ≡ bytes
+    → own_folds ≡ folds
+    → get_elem? rest i ≡ some x
+    → get_elem? own_folds i ≡ some fold
+    → get_elem? own_bytes i ≡ some byte
+    → bit_or x fold ≡ byte
+    → next ≡ i + 1
+    → ((k : ℕ) → k < i → bit_or (get_or text (at + k) 0) (get_or folds k 0) ≡ get_or bytes k 0)
+    → (k : ℕ) → k < next → bit_or (get_or text (at + k) 0) (get_or folds k 0) ≡ get_or bytes k 0
+same_next bytes folds text rest own_bytes own_folds at i next x fold byte is_rest is_bytes is_folds at_x at_fold at_byte
+    equal is_next before k below =
+    let here = equation bytes folds text rest own_bytes own_folds at i x fold byte
+      is_rest is_bytes is_folds at_x at_fold at_byte in
+    elim (before_or_after k i) [
+      | inl less ↦ before k less
+      | inr more ↦
+          let last : i ≡ k = omega only (more, below, is_next) in
+          subst (λ q. bit_or (get_or text (at + q) 0) (get_or folds q 0) ≡ get_or bytes q 0) last
+            (here.0 ∙ equal ∙ sym here.1)
+    ]
+
+pub differs : (bytes folds text rest own_bytes own_folds : List ℕ) (at i x fold byte : ℕ)
+    → rest ≡ drop at text
+    → own_bytes ≡ bytes
+    → own_folds ≡ folds
+    → get_elem? rest i ≡ some x
+    → get_elem? own_folds i ≡ some fold
+    → get_elem? own_bytes i ≡ some byte
+    → i < length own_bytes
+    → (bit_or x fold ≡ byte → ⊥)
+    → IsAt bytes folds text at
+    → ⊥
+differs bytes folds text rest own_bytes own_folds at i x fold byte is_rest is_bytes is_folds at_x at_fold at_byte
+    inside other there =
+    let here = equation bytes folds text rest own_bytes own_folds at i x fold byte
+      is_rest is_bytes is_folds at_x at_fold at_byte in
+    other (sym here.0 ∙ there i (subst (λ xs. i < length xs) is_bytes inside) ∙ here.1)
+
+-- ---- The mask of one block
+
+pub room : (text rest : List ℕ) (from : ℕ)
+    → rest ≡ drop from text
+    → from ≤ length text
+    → 32 ≤ length rest
+    → from + 32 ≤ length text
+room text rest from is_rest low enough = omega (ap length is_rest, low, enough, lengths)
+
+-- Which lanes match one of the two bytes of the string.
+pub side : (bytes folds own_bytes own_folds : List ℕ) (place byte fold from : ℕ)
+    (text rest first block fold_lanes folded byte_lanes : List ℕ) (set : List Bool)
+    → own_bytes ≡ bytes
+    → own_folds ≡ folds
+    → get_elem? own_bytes place ≡ some byte
+    → get_elem? own_folds place ≡ some fold
+    → byte_lanes ≡ replicate 32 byte
+    → fold_lanes ≡ replicate 32 fold
+    → rest ≡ drop from text
+    → first ≡ take 32 rest
+    → block ≡ take 32 first
+    → folded ≡ zip_with bit_or block fold_lanes
+    → set ≡ zip_with eqb folded byte_lanes
+    → set ≡ lanes (get_or folds place 0) (get_or bytes place 0) (take 32 (drop from text))
+side bytes folds own_bytes own_folds place byte fold from text rest first block fold_lanes folded byte_lanes set
+    is_bytes is_folds at_byte at_fold is_byte_lanes is_fold_lanes is_rest is_first is_block is_folded is_set =
+    let same : block ≡ take 32 (drop from text) =
+      is_block ∙ ap (take 32) (is_first ∙ ap (take 32) is_rest) ∙ take-take 32 32 (drop from text) in
+    let of_fold : fold_lanes ≡ replicate 32 (get_or folds place 0) =
+      is_fold_lanes ∙ ap (replicate 32) (sym (value_of folds own_folds place fold is_folds at_fold)) in
+    let of_byte : byte_lanes ≡ replicate 32 (get_or bytes place 0) =
+      is_byte_lanes ∙ ap (replicate 32) (sym (value_of bytes own_bytes place byte is_bytes at_byte)) in
+    is_set ∙ ap₂ (zip_with eqb) (is_folded ∙ ap₂ (zip_with bit_or) same of_fold) of_byte
+
+pub mask_excludes : (bytes folds text : List ℕ) (first second at mask : ℕ) (one other set : List Bool)
+    → first < length bytes
+    → second < length bytes
+    → at + first + 32 ≤ length text
+    → at + second + 32 ≤ length text
+    → one ≡ lanes (get_or folds first 0) (get_or bytes first 0) (take 32 (drop (at + first) text))
+    → other ≡ lanes (get_or folds second 0) (get_or bytes second 0) (take 32 (drop (at + second) text))
+    → set ≡ zip_with both one other
+    → mask ≡ bitmask set
+    → Excluded bytes folds text at mask
+mask_excludes bytes folds text first second at mask one other set in_one in_other fits_one fits_other
+    is_one is_other is_set is_mask k below clear here =
+    let whole = is_mask ∙ ap bitmask (is_set ∙ ap₂ (zip_with both) is_one is_other) in
+    excluded bytes folds text first second at k in_one in_other fits_one fits_other below
+      (ap (λ m. test_bit m k) (sym whole) ∙ clear) here
+
+-- ---- The loops of `find`
+
+pub found_in_block : (bytes folds text : List ℕ) (from at to len stop mask zeros place : ℕ)
+    → len ≡ length bytes
+    → len ≤ to
+    → stop ≡ to - len + 1
+    → 32 ≤ stop - at
+    → from ≤ at
+    → Missing bytes folds text from at
+    → mask < 2 ^ 32
+    → Excluded bytes folds text at mask
+    → (mask ≡ 0 → ⊥)
+    → TrailingZeros 64 mask zeros
+    → place ≡ at + zeros
+    → IsAt bytes folds text place
+    → IsFirst bytes folds text from to (some place)
+found_in_block bytes folds text from at to len stop mask zeros place is_len fits is_stop enough low before small others
+    set trailing is_place here =
+    let positive : 0 < mask = omega only set in
+    let below : zeros < 32 = within mask zeros positive small trailing in
+    (omega only (low, is_place),
+      omega only (is_len, fits, is_stop, enough, below, is_place),
+      here,
+      subst (Missing bytes folds text from) (sym is_place)
+        (missing_join bytes folds text from at (at + zeros) before
+          (before_lowest bytes folds text at mask zeros below trailing others)))
+
+pub next_candidates : (bytes folds text : List ℕ) (at mask zeros place next : ℕ)
+    → mask < 2 ^ 32
+    → Excluded bytes folds text at mask
+    → (mask ≡ 0 → ⊥)
+    → TrailingZeros 64 mask zeros
+    → place ≡ at + zeros
+    → (IsAt bytes folds text place → ⊥)
+    → next ≡ bit_and mask (mask - 1)
+    → (next < 2 ^ 32) × Excluded bytes folds text at next
+next_candidates bytes folds text at mask zeros place next small others set trailing is_place wrong is_next =
+    let positive : 0 < mask = omega only set in
+    (subst (λ m. m < 2 ^ 32) (sym is_next) (smaller mask small),
+      subst (Excluded bytes folds text at) (sym is_next)
+        (cleared bytes folds text at mask zeros positive trailing
+          (λ here. wrong (subst (IsAt bytes folds text) (sym is_place) here)) others))
+
+pub block_passed : (bytes folds text : List ℕ) (from at mask next : ℕ)
+    → Missing bytes folds text from at
+    → Excluded bytes folds text at mask
+    → mask ≡ 0
+    → next ≡ at + 32
+    → Missing bytes folds text from next
+block_passed bytes folds text from at mask next before others none is_next =
+    subst (Missing bytes folds text from) (sym is_next)
+      (missing_join bytes folds text from at (at + 32) before
+        (block_done bytes folds text at (subst (Excluded bytes folds text at) none others)))

@@ -1,10 +1,11 @@
 -- Copyright 2026 The RiftGrep authors
 -- SPDX-License-Identifier: Apache-2.0
 
--- The answers to the goals of `lines.rt`. The code in the checked dialect leaves none.
+-- The answers to the goals of `lines.rt` and `needle.rt`. The compiler proves the others by itself.
 
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Find
 pub mod Lines
 pub mod Loops
 pub mod Masks
@@ -13,11 +14,13 @@ from Prim.Native.Nat use ◌+◌, ◌-◌
 from Rattle.core.specs.Numbers.Bits use count_ones
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.scan.crate.needs {𝓁} as needs
+from Rattle.scan.crate.proofs.Find use
+    block_passed, differs, found_in_block, mask_excludes, next_candidates, room, same_next, side
 from Rattle.scan.crate.proofs.Lines use
     count_block, count_byte, count_within, element, end_block, end_byte, end_found, mask_of,
     start_block, start_byte, start_found
 from Rattle.scan.specs use Free, count
-from native.List use drop, get_or, take
+from native.List use drop, get_or, length, take
 from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
 
 pub lines-newlines-returns : needs.lines-newlines-returns-goal
@@ -155,3 +158,71 @@ lines-line_end-tail-preserved known =
       subst (Free 10 known.args.text.now known.args.at) (sym known.at.is)
         (end_byte 10 known.args.text.now known.args.at known.tail.at _ known.element-text.is
           known.if-text-eq10.is known.tail.invariant.3))
+
+-- ---- Needle::is_at
+
+pub needle-impl-Needle-is_at-returns-then-text-bytes-clause-missed :
+    needs.needle-impl-Needle-is_at-returns-then-text-bytes-clause-missed-goal
+needle-impl-Needle-is_at-returns-then-text-bytes-clause-missed known _ there =
+    differs known.args.self.now.bytes known.args.self.now.folds known.args.text.now _ _ _ known.args.at known.same.i _ _ _
+      known.split_at-text.ensures.rest known.as_slice.ensures.value known.as_slice-2.ensures.value
+      known.element-text.is known.element-folds.is known.element-bytes.is known.check_bound-3.ensures.value
+      known.if-text-bytes.is there
+
+pub needle-impl-Needle-is_at-same-preserved : needs.needle-impl-Needle-is_at-same-preserved-goal
+needle-impl-Needle-is_at-same-preserved known =
+    same_next known.args.self.now.bytes known.args.self.now.folds known.args.text.now _ _ _ known.args.at known.same.i _ _ _ _
+      known.split_at-text.ensures.rest known.as_slice.ensures.value known.as_slice-2.ensures.value
+      known.element-text.is known.element-folds.is known.element-bytes.is known.if-text-bytes.is known.i.is
+      known.same.invariant
+
+-- ---- Needle::find
+
+pub needle-impl-Needle-find-candidates-init : needs.needle-impl-Needle-find-candidates-init-goal
+needle-impl-Needle-find-candidates-init known =
+    let bytes = known.args.self.now.bytes in
+    let folds = known.args.self.now.folds in
+    let text = known.args.text.now in
+    let at = known.blocks.at in
+    let first = known.args.self.now.first in
+    let second = known.args.self.now.second in
+    (known.to_bitmask-mask.ensures.fits,
+      mask_excludes bytes folds text first second at _ _ _ _
+        (subst (λ xs. first < length xs) known.deref.ensures.value known.check_bound.ensures.value)
+        (subst (λ xs. second < length xs) known.deref-2.ensures.value known.check_bound-2.ensures.value)
+        (room text _ (at + first) known.split_at.ensures.rest known.split_at.ensures.fits known.split_at-2.ensures.fits)
+        (room text _ (at + second) known.split_at-3.ensures.rest known.split_at-3.ensures.fits
+          known.split_at-4.ensures.fits)
+        (side bytes folds _ _ first _ _ (at + first) text _ _ _ _ _ _ _
+          known.deref.ensures.value known.deref-3.ensures.value known.element-value.is known.element-value-3.is
+          known.splat.ensures.value known.splat-3.ensures.value known.split_at.ensures.rest
+          known.split_at-2.ensures.front known.from_slice.ensures.value known.bitor-a.ensures.value
+          known.simd_eq.ensures.value)
+        (side bytes folds _ _ second _ _ (at + second) text _ _ _ _ _ _ _
+          known.deref-2.ensures.value known.deref-4.ensures.value known.element-value-2.is known.element-value-4.is
+          known.splat-2.ensures.value known.splat-4.ensures.value known.split_at-3.ensures.rest
+          known.split_at-4.ensures.front known.from_slice-2.ensures.value known.bitor-b.ensures.value
+          known.simd_eq-2.ensures.value)
+        known.bitand.ensures.value known.to_bitmask-mask.ensures.bits)
+
+pub needle-impl-Needle-find-returns-then-is_at : needs.needle-impl-Needle-find-returns-then-is_at-goal
+needle-impl-Needle-find-returns-then-is_at known =
+    found_in_block known.args.self.now.bytes known.args.self.now.folds known.args.text.now known.args.from known.blocks.at
+      known.args.to _ _ known.candidates.mask _ _
+      known.len-len.ensures.value known.if-to-len.is known.stop.is known.blocks-test.is
+      known.blocks.invariant.0 known.blocks.invariant.2 known.candidates.invariant.0 known.candidates.invariant.1
+      known.candidates-test.is known.trailing_zeros.ensures.value known.place.is
+      (known.is_at.ensures.found known.if-is_at.is)
+
+pub needle-impl-Needle-find-candidates-preserved : needs.needle-impl-Needle-find-candidates-preserved-goal
+needle-impl-Needle-find-candidates-preserved known =
+    next_candidates known.args.self.now.bytes known.args.self.now.folds known.args.text.now known.blocks.at
+      known.candidates.mask _ _ _
+      known.candidates.invariant.0 known.candidates.invariant.1 known.candidates-test.is
+      known.trailing_zeros.ensures.value known.place.is (known.is_at.ensures.missed known.if-is_at.is) known.mask.is
+
+pub needle-impl-Needle-find-blocks-preserved : needs.needle-impl-Needle-find-blocks-preserved-goal
+needle-impl-Needle-find-blocks-preserved known =
+    (omega, omega,
+      block_passed known.args.self.now.bytes known.args.self.now.folds known.args.text.now known.args.from known.blocks.at _ _
+        known.blocks.invariant.2 known.candidates.invariant.1 known.candidates-test.is known.at.is)
