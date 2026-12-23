@@ -1,5 +1,5 @@
-# Builds RiftGrep with the Rattle compiler, and tests and measures what it built. "proved" makes the program that is tested,
-# measured and released. "build" makes the same program without proofs, as tools/build.sh does, and the kernels' test driver.
+# Builds RiftGrep with the Rattle compiler and its proofs, and tests and measures that program, which is the one that is released.
+# It runs twice a week too, since GitHub drops a compiler from the cache that nobody used for a week. Without one, it fails.
 name: Rattle
 on:
   workflow_dispatch:
@@ -8,9 +8,11 @@ on:
       artifact: { type: string, default: checkpoint-5 }
       benchmark: { type: boolean, default: true }
       scale: { type: string, default: "100" }
+  schedule:
+    - cron: "17 4 * * 1,4"
   push:
     branches: [main]
-    paths: ["crates/**", "third_party/**", "tools/build.sh", "tests/**", "toolchain/REVISION", ".github/workflows/rattle.yml"]
+    paths: ["crates/**", "third_party/**", "tools/build.sh", "tests/**", "toolchain/REVISION", ".github/workflows/rattle.yml", ".github/workflows/test.yml"]
 concurrency: { group: "rattle-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: read
@@ -22,7 +24,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
-      ready: ${{ steps.look.outputs.ready }}
       key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v7
@@ -42,61 +43,25 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true' && inputs.toolchain_run != ''
         uses: actions/cache/save@v6
         with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}" }
-      - id: look
-        run: |
-          file="$SOURCE/rattle/build/rattle"
-          if [ -x "$file" ]; then sha256sum "$file"; echo "ready=true" >> "$GITHUB_OUTPUT"
-          else echo "::warning::no compiler yet, so nothing was built"; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+      - run: (cd "$SOURCE/rattle/build" && sha256sum -c "$GITHUB_WORKSPACE/toolchain/SHA256SUMS")
   proved:
     needs: compiler
-    if: needs.compiler.outputs.ready == 'true'
     uses: ./.github/workflows/proofs.yml
     with: { targets: //crates/riftgrep }
-  build:
+  unproved:
+    # What tools/build.sh makes, as docs/distribution.md describes. It is only checked here, and not tested or released.
     needs: compiler
-    if: needs.compiler.outputs.ready == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        program: [riftgrep, kernels]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache/restore@v6
         with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ needs.compiler.outputs.key }}", fail-on-cache-miss: true }
-      - name: Fetch the standard library
-        run: mv "$SOURCE/rattle/build/rattle" /tmp/rattle && rm -rf "$SOURCE" && bash toolchain/fetch.sh "$SOURCE" && install -D /tmp/rattle "$SOURCE/rattle/build/rattle"
-      - name: Build
-        run: time PROGRAM=${{ matrix.program }} bash tools/build.sh "$SOURCE" "out/${{ matrix.program }}" -O3 --whole-program
-      - run: ls -l out && sha256sum out/*
-      - uses: actions/upload-artifact@v7
-        with: { name: "rattle-build-${{ matrix.program }}", path: out, retention-days: 30 }
+      - run: mv "$SOURCE/rattle/build/rattle" /tmp/rattle && rm -rf "$SOURCE" && bash toolchain/fetch.sh "$SOURCE" && install -D /tmp/rattle "$SOURCE/rattle/build/rattle"
+      - run: bash tools/build.sh "$SOURCE" out/riftgrep && ls -l out && python3 tests/cli/cases.py out/riftgrep
   test:
-    needs: [proved, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
-          - { name: more than 4 GiB, run: "python3 tests/cli/large.py $B/riftgrep" }
-          - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 4000 --seed $SEED" }
-          - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
-          - { name: against ripgrep, run: "bash benchmarks/install_tools.sh /tmp/tools rg && PATH=/tmp/tools/bin:$PATH python3 tests/cli/differential.py $B/riftgrep --rounds 600 --seed 9 --rg" }
-          - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
-          - { name: checksum, run: "$B/kernels crc $SEED 20000" }
-          - { name: decoder, run: "bash tests/kernels/decoder.sh $B/kernels $SEED" }
-    name: "test: ${{ matrix.name }}"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { name: rattle-build-kernels, path: /tmp/bin }
-      - uses: actions/download-artifact@v8
-        with: { name: riftgrep-proved, path: /tmp/bin }
-      - run: chmod +x /tmp/bin/* && ${{ matrix.run }}
-        env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }
+    needs: proved
+    uses: ./.github/workflows/test.yml
   benchmark:
     needs: test
     if: inputs.benchmark

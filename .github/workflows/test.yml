@@ -1,0 +1,54 @@
+# Tests one build of RiftGrep. checks.yml, rattle.yml and release.yml call it, so what is released passes the same tests.
+name: Test
+on:
+  workflow_call:
+    inputs:
+      program: { type: string, default: riftgrep-proved, description: "the artifact with riftgrep" }
+      kernels: { type: string, default: "", description: "the artifact with the kernels' test driver, or nothing to build it here" }
+permissions:
+  contents: read
+env:
+  SOURCE: /home/runner/work/rattle-src
+jobs:
+  kernels:
+    # The driver isn't proved. It runs the kernels' code on random inputs and compares the results with those of plain loops.
+    if: inputs.kernels == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: echo "key=rattle-$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}", fail-on-cache-miss: true }
+      - run: mv "$SOURCE/rattle/build/rattle" /tmp/rattle && rm -rf "$SOURCE" && bash toolchain/fetch.sh "$SOURCE" && install -D /tmp/rattle "$SOURCE/rattle/build/rattle"
+      - run: PROGRAM=kernels bash tools/build.sh "$SOURCE" out/kernels -O3 --whole-program
+      - uses: actions/upload-artifact@v7
+        with: { name: rattle-build-kernels, path: out, retention-days: 30 }
+  test:
+    needs: kernels
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
+          - { name: more than 4 GiB, run: "python3 tests/cli/large.py $B/riftgrep" }
+          - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 4000 --seed $SEED" }
+          - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
+          - { name: against ripgrep, run: "bash benchmarks/install_tools.sh /tmp/tools rg && PATH=/tmp/tools/bin:$PATH python3 tests/cli/differential.py $B/riftgrep --rounds 600 --seed 9 --rg" }
+          - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
+          - { name: checksum, run: "$B/kernels crc $SEED 20000" }
+          - { name: decoder, run: "bash tests/kernels/decoder.sh $B/kernels $SEED" }
+          - { name: packaging, run: "bash tests/packages.sh $B/riftgrep" }
+    name: "test: ${{ matrix.name }}"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: "${{ inputs.kernels || 'rattle-build-kernels' }}", path: /tmp/bin }
+      - uses: actions/download-artifact@v8
+        with: { name: "${{ inputs.program }}", path: /tmp/bin }
+      - run: chmod +x /tmp/bin/* && sha256sum /tmp/bin/* && ${{ matrix.run }}
+        env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }

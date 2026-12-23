@@ -30,25 +30,18 @@ jobs:
         with: { name: rustc-build, path: /tmp/rs/out, retention-days: 5 }
   test:
     needs: build
+    uses: ./.github/workflows/test.yml
+    with: { program: rustc-build, kernels: rustc-build }
+  benchmark:
+    # Only whether the benchmark works, and whether every tool prints the right lines. The times say nothing here.
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: command line, run: "python3 tests/cli/cases.py $B/riftgrep" }
-          - { name: more than 4 GiB, run: "python3 tests/cli/large.py $B/riftgrep" }
-          - { name: random options, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 4000 --seed $SEED" }
-          - { name: against zgrep, run: "python3 tests/cli/differential.py $B/riftgrep --rounds 1500 --seed 7 --zgrep" }
-          - { name: against ripgrep, run: "bash benchmarks/install_tools.sh /tmp/tools rg && PATH=/tmp/tools/bin:$PATH python3 tests/cli/differential.py $B/riftgrep --rounds 600 --seed 9 --rg" }
-          - { name: search kernels, run: "$B/kernels find $SEED 2000000 && $B/kernels lines $SEED 1000000" }
-          - { name: checksum, run: "$B/kernels crc $SEED 20000" }
-          - { name: decoder, run: "bash tests/kernels/decoder.sh $B/kernels $SEED" }
-          - { name: packaging, run: "bash tests/packages.sh $B/riftgrep" }
-    name: "test: ${{ matrix.name }}"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: { name: rustc-build, path: /tmp/bin }
-      - run: chmod +x /tmp/bin/* && ${{ matrix.run }}
-        env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }
+      - run: chmod +x /tmp/bin/* && bash benchmarks/install_tools.sh /tmp/tools && echo /tmp/tools/bin >> "$GITHUB_PATH"
+      - run: python3 benchmarks/generate_datasets.py /tmp/data --scale 2
+      - run: python3 benchmarks/verify_outputs.py /tmp/data /tmp/bin/riftgrep-release
+      - run: python3 benchmarks/run.py /tmp/data /tmp/bin/riftgrep-release /tmp/small.json --rounds 2 && python3 benchmarks/report.py /tmp/small.json

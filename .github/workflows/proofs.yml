@@ -1,6 +1,6 @@
 # Checks the proofs with the Rattle compiler and Bazel, as docs/verification.md describes. The first run also checks Rattle's
-# logic and standard library, which takes long. Later ones take those results from the cache. If there is no compiler, "prove" is
-# skipped, and nothing was proved. Only a run in which "prove" succeeded is a verdict, on the commit and targets that it names.
+# logic and standard library, which takes long. Later ones take those results from the cache. Without a compiler, it fails. A run
+# in which "verdict" succeeded is a verdict, on the commit and targets that it names. One that prints open goals never is.
 name: Proofs
 on:
   workflow_dispatch:
@@ -29,7 +29,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      ready: ${{ steps.look.outputs.cache-hit }}
       revision: ${{ steps.key.outputs.revision }}
       targets: ${{ steps.key.outputs.targets }}
     steps:
@@ -42,10 +41,9 @@ jobs:
         uses: actions/cache/restore@v6
         with: { path: /home/runner/work/rattle-src/rattle/build/rattle, key: "rattle-${{ steps.key.outputs.revision }}", lookup-only: true }
       - if: steps.look.outputs.cache-hit != 'true'
-        run: echo "::warning::no compiler yet, so nothing was proved"
+        run: echo "::error::no compiler, so nothing was proved. Run Toolchain, and then Rattle with its run." && exit 1
   prove:
     needs: compiler
-    if: needs.compiler.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -84,7 +82,13 @@ jobs:
           [ "$verdict" = proved ]
       - name: Keep the program that the verdict is about
         if: inputs.only == '' && matrix.target == '//crates/riftgrep'
-        run: install -D -m 755 bazel-bin/crates/riftgrep/riftgrep /tmp/proved/riftgrep && ls -l /tmp/proved && sha256sum /tmp/proved/riftgrep | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          # Bazel makes riftgrep.verdict only with proofs, and a list of axioms only for a program that has some.
+          built=bazel-bin/crates/riftgrep/riftgrep
+          grep -q 'proved = True' crates/riftgrep/BUILD.bazel
+          cmp "$built" "$built.verdict"
+          [ ! -s "$built.verdict.axioms" ] || { cat "$built.verdict.axioms"; exit 1; }
+          install -D -m 755 "$built" /tmp/proved/riftgrep && ls -l /tmp/proved && sha256sum /tmp/proved/riftgrep | tee -a "$GITHUB_STEP_SUMMARY"
       - if: inputs.only == '' && matrix.target == '//crates/riftgrep'
         uses: actions/upload-artifact@v7
         with: { name: "riftgrep-proved${{ inputs.fresh && '-fresh' || '' }}", path: /tmp/proved, retention-days: 30 }

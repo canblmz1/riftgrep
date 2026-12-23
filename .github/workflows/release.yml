@@ -1,6 +1,6 @@
-# Prepares a release: proves and builds it twice, once without any earlier result, tests it, and keeps the files with the run.
-# Only a proved program is packaged. It publishes nothing by itself. With
-# `draft`, it also makes a draft release, which only the repository's owners see until one of them publishes it by hand.
+# Prepares a release: proves and builds it twice, once without any earlier result, runs every test on it, and keeps the files with
+# the run. Only a proved program is packaged, and only the one that was measured. It publishes nothing by itself. With `draft`, it
+# also makes a draft release, which only the repository's owners see until one of them publishes it by hand.
 name: Release
 on:
   workflow_dispatch:
@@ -16,8 +16,11 @@ jobs:
   prove-afresh:
     uses: ./.github/workflows/proofs.yml
     with: { targets: //crates/riftgrep, fresh: true }
+  test:
+    needs: prove
+    uses: ./.github/workflows/test.yml
   prepare:
-    needs: [prove, prove-afresh]
+    needs: [prove, prove-afresh, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -30,12 +33,14 @@ jobs:
         with: { name: riftgrep-proved-fresh, path: /tmp/two }
       - name: Both proved builds have to give the same bytes
         run: chmod +x /tmp/one/riftgrep /tmp/two/riftgrep && sha256sum /tmp/one/riftgrep /tmp/two/riftgrep && cmp /tmp/one/riftgrep /tmp/two/riftgrep
+      - name: The published measurements have to be of this program
+        run: |
+          measured=$(jq -r .riftgrep_sha256 benchmarks/results/*.json | sort -u)
+          [ "$measured" = "$(sha256sum < /tmp/one/riftgrep | cut -d' ' -f1)" ] || { echo "::error::measured: $measured"; exit 1; }
       - name: Package
         run: bash tools/package.sh "$SOURCE" /tmp/one/riftgrep dist
       - name: Install the packages as a user would, and test what is installed
-        run: |
-          bash tests/packages.sh /tmp/one/riftgrep dist
-          python3 tests/cli/differential.py /tmp/one/riftgrep --rounds 1000 --seed ${{ github.run_number }}
+        run: bash tests/packages.sh /tmp/one/riftgrep dist
       - uses: actions/upload-artifact@v7
         with: { name: release, path: dist }
   draft:

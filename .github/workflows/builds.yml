@@ -1,0 +1,34 @@
+# Compares the speed of the code that Rattle and rustc make of the same sources, by hand only. See benchmarks/compare_builds.py.
+# Neither build here is proved, so neither is the released program.
+name: Compare builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SOURCE: /home/runner/work/rattle-src
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - id: key
+        run: echo "key=rattle-$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}", fail-on-cache-miss: true }
+      - run: mv "$SOURCE/rattle/build/rattle" /tmp/rattle && rm -rf "$SOURCE" && bash toolchain/fetch.sh "$SOURCE" && install -D /tmp/rattle "$SOURCE/rattle/build/rattle"
+      - name: With rustc, without and with checked arithmetic
+        env: { RUSTC_BOOTSTRAP: 1 }
+        run: |
+          python3 tools/as_rust.py /tmp/rs && cd /tmp/rs && rustc --version
+          RUSTFLAGS="-Ctarget-cpu=x86-64-v3" cargo build --release --target-dir plain
+          RUSTFLAGS="-Ctarget-cpu=x86-64-v3 -Coverflow-checks=on" cargo build --release --target-dir checks
+      - name: With Rattle, where the arithmetic is checked
+        run: bash tools/build.sh "$SOURCE" /tmp/riftgrep -O3 --whole-program
+      - run: python3 benchmarks/generate_datasets.py /tmp/data --scale 100
+      - run: |
+          set -o pipefail
+          lscpu | grep 'Model name' | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 benchmarks/compare_builds.py /tmp/data rattle=/tmp/riftgrep rustc-checked=/tmp/rs/checks/release/riftgrep \
+            rustc=/tmp/rs/plain/release/riftgrep | tee -a "$GITHUB_STEP_SUMMARY"

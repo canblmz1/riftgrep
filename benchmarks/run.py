@@ -4,14 +4,17 @@
 
 Times whole commands, from the start of a process to its end. Each workload first has every tool's output compared with the
 right one (see verify_outputs.py), and a tool that differs isn't timed. Then all tools run in turn, in a new random order in each
-round, so that a slow phase of the machine hits all of them. A run that ends with another status than the first, or with
-another amount of output, is an error.
+round, so that a slow phase of the machine hits all of them. A run that ends with another status than the one that was checked,
+or with another amount of output, or with a message, is an error.
 
 Output goes to a file in memory (/dev/shm), and not to /dev/null: GNU grep and ugrep recognize that, and stop at the first
 match, which would make them look very fast. Memory is measured in runs of its own, under GNU time, since a process that Python
 starts begins its life with Python's memory on its account.
 """
 import argparse, hashlib, json, os, pathlib, platform, random, shlex, shutil, statistics, subprocess, sys, time
+
+# A pipeline's status says little, so the loops look at both programs' ones. grep's is 1 if a file has no match.
+CHECKED = 'case "${PIPESTATUS[*]}" in "0 0"|"0 1") ;; *) exit 9;; esac'
 
 # Name: (folder, pattern, options that all tools know, what it shows)
 WORKLOADS = {
@@ -37,7 +40,7 @@ WORKLOADS = {
 
 def tools(riftgrep, cores):
     """Name: (threads, command with {o} options, {p} pattern, {f} files and {n} files for a process, the program that it needs)."""
-    each = "for f in {f}; do %s \"$f\" | grep -F {o} --label=\"$f\" -H -e {p}; done"
+    each = "for f in {f}; do %s \"$f\" | grep -F {o} --label=\"$f\" -H -e {p}; " + CHECKED + "; done"
     several = f"printf '%s\\0' {{f}} | xargs -0 -P {cores} -n {{n}} "
     r = shlex.quote(riftgrep)
     return {
@@ -48,7 +51,8 @@ def tools(riftgrep, cores):
         "igzip | grep": (1, each % "igzip -dc", "igzip"),
         f"xargs -P{cores} zgrep": (cores, several + "zgrep -F -H {o} -e {p}", "zgrep"),
         f"xargs -P{cores} igzip | grep":
-            (cores, several + "bash -c 'for f; do igzip -dc \"$f\" | grep -F {o} --label=\"$f\" -H -e \"$0\"; done' {p}", "igzip"),
+            (cores, several + "bash -c 'for f; do igzip -dc \"$f\" | grep -F {o} --label=\"$f\" -H -e \"$0\"; "
+             + CHECKED.replace("'", "") + "; done' {p}", "igzip"),
         f"rapidgzip -P{cores} | grep": (cores, each % f"rapidgzip -dc -P {cores}", "rapidgzip"),
         "rg -z -j1": (1, "rg -z -F -H --no-heading --no-ignore -N {o} -j1 -e {p} {f}", "rg"),
         f"rg -z -j{cores}": (cores, f"rg -z -F -H --no-heading --no-ignore -N {{o}} -j{cores} -e {{p}} {{f}}", "rg"),
@@ -74,6 +78,11 @@ def files_of(manifest, folder):
     return sorted(path for path in manifest["files"] if path.startswith(folder + "/"))
 
 
+def share_of(files):
+    """How many files xargs gives a process: few enough for all to end at about the same time, and enough for few processes."""
+    return max(1, len(files) // (8 * os.cpu_count()))
+
+
 def command_for(template, workload, files, shown=False):
     """The command, or None if it makes no sense. `shown` leaves out the names of the files."""
     folder, pattern, options, _ = WORKLOADS[workload]
@@ -83,9 +92,7 @@ def command_for(template, workload, files, shown=False):
         return None
     if folder != "plain" and template.startswith(("grep ", "rg -F", "ugrep -F")):
         return None
-    # Small enough for the processes to end at about the same time, and large enough for few of them.
-    share = max(1, len(files) // (8 * os.cpu_count()))
-    return template.replace("{n}", str(share)).replace("{o}", options).replace("{p}", shlex.quote(pattern)).replace("{f}", "FILES" if shown else " ".join(map(shlex.quote, files)))
+    return template.replace("{n}", str(share_of(files))).replace("{o}", options).replace("{p}", shlex.quote(pattern)).replace("{f}", "FILES" if shown else " ".join(map(shlex.quote, files)))
 
 
 OUTPUT = f"/dev/shm/benchmark-output-{os.getpid()}"
@@ -96,14 +103,28 @@ def script_of(command):
 
 
 def once(command, data):
-    """Seconds, seconds of all its processors, its status, and how many bytes it wrote."""
-    with open(OUTPUT, "wb") as output:
+    """Seconds, seconds of all its processors, its status, and how many bytes it wrote to its output and in messages."""
+    with open(OUTPUT, "wb") as output, open(OUTPUT + ".messages", "wb") as messages:
         start = time.perf_counter()
-        child = subprocess.Popen(script_of(command), cwd=data, stdout=output, stderr=subprocess.DEVNULL)
+        child = subprocess.Popen(script_of(command), cwd=data, stdout=output, stderr=messages)
         _, status, usage = os.wait4(child.pid, 0)
         seconds = time.perf_counter() - start
     child.returncode = os.waitstatus_to_exitcode(status)
-    return seconds, usage.ru_utime + usage.ru_stime, child.returncode, os.path.getsize(OUTPUT)
+    return seconds, usage.ru_utime + usage.ru_stime, child.returncode, os.path.getsize(OUTPUT), os.path.getsize(OUTPUT + ".messages")
+
+
+def check(name, command, data, files, options, right):
+    """What is wrong with a tool's status, output or messages, or None, and the status and amounts of the run that this is about."""
+    from verify_outputs import right_status, trouble
+    lines, matched = right
+    run = once(command, data)[2:]
+    status = right_status(command, matched, share_of(files))
+    return trouble(name, run[0], pathlib.Path(OUTPUT).read_bytes(), pathlib.Path(OUTPUT + ".messages").read_bytes(), status, files, options, lines), run
+
+
+def clean_up():
+    for end in ("", ".messages", ".time"):
+        pathlib.Path(OUTPUT + end).unlink(missing_ok=True)
 
 
 def largest_process(command, data):
@@ -134,7 +155,7 @@ def machine():
 
 
 def main():
-    from verify_outputs import GOOD, expected, trouble
+    from verify_outputs import expected
     parser = argparse.ArgumentParser(); parser.add_argument("data", type=pathlib.Path); parser.add_argument("riftgrep")
     parser.add_argument("out", type=pathlib.Path); parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--only", default=""); parser.add_argument("--seconds", type=float, default=0)
@@ -147,6 +168,7 @@ def main():
     manifest = load(options.data)
     chosen = [it for it in WORKLOADS if files_of(manifest, WORKLOADS[it][0]) and (not options.only or it in options.only.split(","))]
     result = {"label": options.label, "machine": machine(), "riftgrep": first_line(shlex.quote(riftgrep) + " --version"),
+              "riftgrep_sha256": hashlib.sha256(pathlib.Path(riftgrep).read_bytes()).hexdigest(),
               "cache": "cold" if options.cold else "warm", "load_before": os.getloadavg(),
               "data": {**{key: value for key, value in manifest.items() if key != "files"},
                        "manifest_sha256": hashlib.sha256((options.data / "manifest.json").read_bytes()).hexdigest()}, "workloads": {}}
@@ -157,15 +179,15 @@ def main():
         about = [manifest["files"][path] for path in files]
         commands = {name: command_for(it[1], workload, files) for name, it in available.items()}
         commands = {name: it for name, it in commands.items() if it}
-        lines = expected(options.data, files, pattern, extra)
-        wrong = {name: trouble(name, it, options.data, files, extra, lines) for name, it in commands.items()}
-        wrong = {name: it for name, it in wrong.items() if it}
+        right = expected(options.data, files, pattern, extra)
+        checked = {name: check(name, it, options.data, files, extra, right) for name, it in commands.items()}
+        wrong = {name: why for name, (why, _) in checked.items() if why}
         # All files together have one checksum here, and a file on its own has the one of its contents too.
         entry = {"what": what, "files": len(files), "bytes": sum(it["bytes"] for it in about), "contents": sum(it["contents"] for it in about),
                  "sha256": hashlib.sha256("".join(it["sha256"] for it in about).encode()).hexdigest() if len(files) > 1 else about[0]["sha256"],
                  **({"contents_sha256": about[0]["contents_sha256"]} if len(files) == 1 else {}),
-                 "lines": len(lines), "excluded": wrong, "tools": {}}
-        del lines
+                 "lines": len(right[0]), "excluded": wrong, "tools": {}}
+        del right
         runs = {name: [] for name in commands if name not in wrong}
         start, rounds = time.time(), 0
         while rounds < options.rounds and (rounds < 3 or not options.seconds or time.time() - start < options.seconds):
@@ -173,10 +195,10 @@ def main():
                 if options.cold:
                     subprocess.run("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches", shell=True, check=True, stdout=subprocess.DEVNULL)
                 runs[name].append(once(commands[name], options.data))
+                if runs[name][-1][2:] != checked[name][1]:
+                    raise SystemExit(f"{workload}: {name} ended with {runs[name][-1][2:]}, but the run that was checked with {checked[name][1]}")
             rounds += 1
         for name, samples in runs.items():
-            if len({it[2:] for it in samples}) > 1 or samples[0][2] not in GOOD:
-                raise SystemExit(f"{workload}: {name} didn't end in the same way each time: {[it[2:] for it in samples]}")
             walls = [it[0] for it in samples]
             middle = statistics.median(walls)
             entry["tools"][name] = {
@@ -193,8 +215,7 @@ def main():
             print(f"  {name:16} not timed: {reason}")
         sys.stdout.flush()
     result["load_after"] = os.getloadavg()
-    for path in (OUTPUT, OUTPUT + ".time"):
-        pathlib.Path(path).unlink(missing_ok=True)
+    clean_up()
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(result, indent=1) + "\n")
 
