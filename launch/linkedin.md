@@ -1,11 +1,11 @@
 # LinkedIn
 
-*Draft. Lines with RESULTS wait for measurements.*
+*Draft. The numbers come from BENCHMARKS.md.*
 
 Most old logs are compressed, and searching them is slower than it has to be: common tools start one or more processes for each file.
 
-I built RiftGrep, an open-source command-line tool that decompresses and searches in a single process. RESULTS: one or two numbers, each with its workload
-and the tool that it was compared with.
+I built RiftGrep, an open-source command-line tool that decompresses and searches in a single process. Searching 5,000 small compressed logs takes it
+33 ms on a small cloud machine. zgrep needs 5.9 s, and ugrep, the fastest alternative that I found, 76 ms.
 
 What I took from it:
 

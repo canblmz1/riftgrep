@@ -1,6 +1,6 @@
 # Hacker News
 
-*Draft. Lines with RESULTS wait for measurements.*
+*Draft. The numbers come from BENCHMARKS.md.*
 
 **Title:** Show HN: RiftGrep – search .gz logs without starting gzip for each file
 
@@ -11,7 +11,7 @@
 zgrep starts a gzip and a grep for every file, which adds up if you have a folder of rotated logs. RiftGrep decodes and searches in one process, on several
 threads, and prints files in a fixed order.
 
-RESULTS: small files, one large file, and where it loses, each with the tool and version that it is compared with.
+On an Intel Xeon 6975P-C with 4 threads, with files in the page cache: 5,000 small files take 33 ms, ugrep -z 7.8.5 76 ms, rg -z 16.0.0 805 ms, and zgrep 5.9 s, or 2.5 s under xargs -P4. One log of 256 MB, compressed to 54 MB, takes 153 ms, and rapidgzip | grep with four threads 212 ms. It loses on plain text: on a log that isn't compressed, ripgrep takes 16 ms and RiftGrep 36 ms.
 
 It is written in Rattle, a research language that looks like Rust and can check proofs. Some things that came out of that:
 

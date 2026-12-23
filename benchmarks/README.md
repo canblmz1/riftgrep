@@ -28,7 +28,7 @@ workloads.
 - The report has the median and the median absolute deviation (MAD). The raw data has every run, the commands, and the checksums of
   the files.
 - Memory is that of the largest process, by GNU time. For a pipeline it isn't the sum, and the shell that runs the pipeline is one of the processes. The
-  report says how much a program has that does nothing.
+  report says how much `true` has, which does nothing but load the C library. RiftGrep is static and can have less.
 - **Threads can't be compared fairly by their number alone.** A pipeline told to use one thread has two processes that run at the same time,
   and `rg -z` has a `gzip` beside each of its threads. The tables say how many can be busy at once, and how much processor time all of
   them took together. A single file gives RiftGrep and ugrep only one thread's work, whatever `-j` says.

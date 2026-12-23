@@ -1,6 +1,6 @@
 # DEV
 
-*Draft. Lines with RESULTS wait for measurements.*
+*Draft. The numbers come from BENCHMARKS.md.*
 
 ---
 title: How to benchmark a grep, and five ways in which I got it wrong
@@ -29,7 +29,8 @@ timed if its output is right.
 a tool that failed at once printed nothing, which is exactly right for a search without matches, so it would have looked very fast. An AI model that reviewed
 the code found that. Now a script with none of the tools in it works out the lines, and status and error messages count too.
 
-RESULTS: the chart, and one paragraph on what it shows and where RiftGrep loses.
+With all that repaired, on an Intel Xeon 6975P-C with 4 threads: 5,000 small files take 33 ms, `ugrep -z` 7.8.5 76 ms, `rg -z` 16.0.0 805 ms, and `zgrep` 5.9 s, or 2.5 s under `xargs -P4`. One log of 256 MB, compressed to 54 MB, takes 153 ms, and `rapidgzip | grep` with four threads 212 ms.
+And on a log that isn't compressed, ripgrep takes 16 ms and RiftGrep 36 ms. The [full tables](https://github.com/canblmz1/riftgrep/blob/main/BENCHMARKS.md) have twelve tools and the raw data.
 
 To try it on your own machine:
 

@@ -9,8 +9,8 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 | Compiler built from pinned sources | [Done](https://github.com/canblmz1/riftgrep/actions/runs/51104816153), in about four and a half hours on GitHub's runners. Its last two stages are equal, and its hash is the one in `toolchain/SHA256SUMS` |
 | Decoder, search kernels, command line | Done; built by Rattle with proofs and at `-O3`, and tested |
 | Proofs | No undefined behaviour in the whole program; the kernels for strings and lines meet their contracts. [docs/verification.md](docs/verification.md) has what isn't proved |
-| Benchmark suite | Written; the results of the proved program are being measured |
-| Release | Prepared; nothing published |
+| Benchmarks | The proved program is measured, on two machines: [BENCHMARKS.md](BENCHMARKS.md) |
+| Release | Tried from end to end: proved twice with equal bytes, tested, packaged and installed. Nothing is published |
 
 ## 2026-12-23
 
@@ -26,6 +26,10 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
   `new` prepares the string, with 11 answers by hand instead of 6. In the benchmark: a wrong status or an unfinished line could count as right.
 - Codex looked at the fixes too, with 9 findings. In the program, `-q --json -v ''` waited for input that couldn't change the answer. In the benchmark, a run could
   have printed other lines of the same length. All are fixed or written down.
+- Measured the proved program. In the first complete run, RiftGrep, grep and zgrep had the same 3.4 MiB of memory, which were those of the shell that started
+  them. The times weren't affected, but memory is now measured without the shell, and all of it was measured again.
+- The first try of the release workflow found that our own check of the verdict failed if the whole build came from the cache. It looks for the file in
+  another way now.
 
 ## 2026-12-22
 

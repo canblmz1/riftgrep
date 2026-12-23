@@ -1,6 +1,6 @@
 # Searching gzip files without starting gzip, in a language that can prove things
 
-*Draft. Lines with RESULTS wait for measurements.*
+*Draft. The numbers come from BENCHMARKS.md.*
 
 Old logs are usually gzip files, and most tools treat them as an afterthought. `zgrep` is a shell script that starts a `gzip` and a `grep` for each
 file. `rg -z` starts a `gzip` for each file too. If you have one big file, that doesn't matter. If you have thousands of small ones, starting
@@ -10,7 +10,15 @@ RiftGrep decodes and searches in one process. It is written in Rattle, a researc
 can check proofs about your code. I wanted to know two things: how much there is to gain, and how far one gets with such a young language when
 nearly all the work is tight loops.
 
-RESULTS: the table, and one sentence on where RiftGrep loses.
+| Workload | RiftGrep | Fastest other tool | RiftGrep's speed relative to it | Fastest zgrep |
+|---|---:|---:|---:|---:|
+| Thousands of small files, few matches | 33.4 ms | `ugrep -z -J4`: 76.3 ms | 2.29× | 2.53 s |
+| 32 rotated logs, few matches | 64.3 ms | `xargs -P4 igzip \| grep`: 139 ms | 2.15× | 394 ms |
+| One large log, few matches | 153 ms | `rapidgzip -P4 \| grep`: 212 ms | 1.39× | 1.11 s |
+| One large log that isn't compressed | 36.5 ms | `rg`: 15.6 ms | 0.43× | 152 ms |
+
+These are medians on an Intel Xeon 6975P-C with 4 threads. The aim was twice the speed of the best alternative. It is reached with many files, and not with one
+large file. On a log that isn't compressed, ripgrep takes 16 ms and RiftGrep 36 ms. [All numbers](https://github.com/canblmz1/riftgrep/blob/main/BENCHMARKS.md) are in the repository.
 
 ## The language says no
 

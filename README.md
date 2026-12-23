@@ -24,7 +24,21 @@ compiler can check proofs. Rattle is a research preview, and so is this: **pleas
 ## Results
 
 <!-- results -->
-There are no published results yet. They have to come from the program that is proved and released, which is being measured. [BENCHMARKS.md](BENCHMARKS.md) will have them, with the raw data and with what turned out badly.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/charts/readme-dark.svg">
+  <img src="benchmarks/charts/readme-light.svg" alt="Median times of the fastest configuration of each tool" width="776">
+</picture>
+
+| Workload | RiftGrep | Fastest other tool | RiftGrep's speed relative to it | Fastest zgrep |
+|---|---:|---:|---:|---:|
+| Thousands of small files, few matches | 33.4 ms | `ugrep -z -J4`: 76.3 ms | 2.29× | 2.53 s |
+| 32 rotated logs, few matches | 64.3 ms | `xargs -P4 igzip \| grep`: 139 ms | 2.15× | 394 ms |
+| One large log, few matches | 153 ms | `rapidgzip -P4 \| grep`: 212 ms | 1.39× | 1.11 s |
+| One large log that isn't compressed | 36.5 ms | `rg`: 15.6 ms | 0.43× | 152 ms |
+
+Medians of 10 runs of the whole command, each tool with its fastest number of threads, files in the page cache. Intel(R) Xeon(R) 6975P-C, 4 threads, 15 GiB, Ubuntu 24.04.5 LTS. Versions: grep 3.11, gzip 1.12, rg 16.0.0, ugrep 7.8.5, igzip 2.31.0, rapidgzip 0.17.0.
+
+[BENCHMARKS.md](BENCHMARKS.md) has all 16 workloads, 1 more machine, and what these numbers can't say.
 <!-- /results -->
 
 ## Installation
@@ -140,7 +154,7 @@ nobody makes the program open its own memory in `/proc`. So this isn't a verifie
 ## Limitations
 
 - It looks for fixed strings only. A pattern with regular expression syntax is an error without `-F`, and not a silent mismatch.
-- For logs that aren't compressed, use [ripgrep](https://github.com/BurntSushi/ripgrep). In our development measurements it took half as long there.
+- For logs that aren't compressed, use [ripgrep](https://github.com/BurntSushi/ripgrep). For one of 256 MB, it took 16 ms, and RiftGrep 36 ms.
 - It searches plain text and gzip, and unpacks no other format. Each file is searched by one thread, while rapidgzip can use all processors
   for a large one.
 - It notices that a file is also its own output, as in `riftgrep x log >> log`, only if `/proc` is there.

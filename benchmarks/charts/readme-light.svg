@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 776 792" width="776" height="792" role="img">
+  <title>Median time of the whole command, warm cache, Intel(R) Xeon(R) 6975P-C, 4 threads. Each tool with its fastest number of threads. Shorter is better.</title>
+  <style>
+    text { font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif; fill: #666666 }
+    .title { font-size: 15px; font-weight: 600; fill: #191919 } .name, .value { fill: #191919 }
+    .value { font-variant-numeric: tabular-nums } .ours { fill: #257de0 } .other { fill: #a3a3a3 } .base { stroke: #c2c2c2 }
+    .strong { font-weight: 600 }
+  </style>
+  <text class="title" x="0" y="24">32 rotated logs, few matches</text>
+  <text class="name strong" x="166" y="54" text-anchor="end">riftgrep -j4</text>
+  <path class="ours" d="M176 42h25.4a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value strong" x="213.4" y="54">64.3 ms</text>
+  <text class="name" x="166" y="78" text-anchor="end">xargs -P4 igzip | grep</text>
+  <path class="other" d="M176 66h59.3a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="247.3" y="78">139 ms</text>
+  <text class="name" x="166" y="102" text-anchor="end">ugrep -z -J4</text>
+  <path class="other" d="M176 90h90.8a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="278.8" y="102">207 ms</text>
+  <text class="name" x="166" y="126" text-anchor="end">rg -z -j4</text>
+  <path class="other" d="M176 114h150.4a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="338.4" y="126">338 ms</text>
+  <text class="name" x="166" y="150" text-anchor="end">igzip | grep</text>
+  <path class="other" d="M176 138h166.0a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="354.0" y="150">372 ms</text>
+  <text class="name" x="166" y="174" text-anchor="end">xargs -P4 zgrep</text>
+  <path class="other" d="M176 162h175.9a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="363.9" y="174">394 ms</text>
+  <text class="name" x="166" y="198" text-anchor="end">rapidgzip -P4 | grep</text>
+  <path class="other" d="M176 186h180.1a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="368.1" y="198">403 ms</text>
+  <text class="name" x="166" y="222" text-anchor="end">gzip | grep</text>
+  <path class="other" d="M176 210h516.5a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="704.5" y="222">1.14 s</text>
+  <text class="name" x="166" y="246" text-anchor="end">zgrep</text>
+  <path class="other" d="M176 234h522.0a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="710.0" y="246">1.15 s</text>
+  <path class="base" d="M176 38V254"/>
+  <text class="title" x="0" y="292">One large log, few matches</text>
+  <text class="name strong" x="166" y="322" text-anchor="end">riftgrep -j4</text>
+  <path class="ours" d="M176 310h68.0a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value strong" x="256.0" y="322">153 ms</text>
+  <text class="name" x="166" y="346" text-anchor="end">rapidgzip -P4 | grep</text>
+  <path class="other" d="M176 334h96.0a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="284.0" y="346">212 ms</text>
+  <text class="name" x="166" y="370" text-anchor="end">igzip | grep</text>
+  <path class="other" d="M176 358h153.3a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="341.3" y="370">333 ms</text>
+  <text class="name" x="166" y="394" text-anchor="end">ugrep -z -J4</text>
+  <path class="other" d="M176 382h287.1a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="475.1" y="394">617 ms</text>
+  <text class="name" x="166" y="418" text-anchor="end">rg -z -j4</text>
+  <path class="other" d="M176 406h520.4a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="708.4" y="418">1.11 s</text>
+  <text class="name" x="166" y="442" text-anchor="end">gzip | grep</text>
+  <path class="other" d="M176 430h520.5a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="708.5" y="442">1.11 s</text>
+  <text class="name" x="166" y="466" text-anchor="end">zgrep</text>
+  <path class="other" d="M176 454h522.0a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="710.0" y="466">1.11 s</text>
+  <path class="base" d="M176 306V474"/>
+  <text class="title" x="0" y="512">One large log that isn't compressed</text>
+  <text class="name" x="166" y="542" text-anchor="end">rg</text>
+  <path class="other" d="M176 530h49.8a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="237.8" y="542">15.6 ms</text>
+  <text class="name" x="166" y="566" text-anchor="end">ugrep</text>
+  <path class="other" d="M176 554h112.9a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="300.9" y="566">33.9 ms</text>
+  <text class="name strong" x="166" y="590" text-anchor="end">riftgrep -j4</text>
+  <path class="ours" d="M176 578h121.9a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value strong" x="309.9" y="590">36.5 ms</text>
+  <text class="name" x="166" y="614" text-anchor="end">rg -z -j1</text>
+  <path class="other" d="M176 602h122.1a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="310.1" y="614">36.5 ms</text>
+  <text class="name" x="166" y="638" text-anchor="end">grep</text>
+  <path class="other" d="M176 626h390.2a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="578.2" y="638">114 ms</text>
+  <text class="name" x="166" y="662" text-anchor="end">ugrep -z -J1</text>
+  <path class="other" d="M176 650h397.8a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="585.8" y="662">116 ms</text>
+  <text class="name" x="166" y="686" text-anchor="end">gzip | grep</text>
+  <path class="other" d="M176 674h505.7a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="693.7" y="686">148 ms</text>
+  <text class="name" x="166" y="710" text-anchor="end">zgrep</text>
+  <path class="other" d="M176 698h522.0a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4H176z"/>
+  <text class="value" x="710.0" y="710">152 ms</text>
+  <path class="base" d="M176 526V718"/>
+  <text x="0" y="748">Median time of the whole command, warm cache, Intel(R) Xeon(R) 6975P-C, 4 threads.</text>
+  <text x="0" y="766">Each tool with its fastest number of threads. Shorter is better.</text>
+</svg>

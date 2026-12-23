@@ -175,7 +175,7 @@ def largest_process(workload, name, command, data, checked):
 
 
 def least_memory():
-    """KiB of a program that does nothing, and of a shell that runs a pipeline of such: no command can have less."""
+    """KiB of a program that only loads the C library, and of a shell that runs a pipeline of such, to compare with."""
     found = {}
     for name, command in {"program": "true", "pipeline": "true | true"}.items():
         subprocess.run(timed(command), check=True)

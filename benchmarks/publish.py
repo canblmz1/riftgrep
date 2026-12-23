@@ -54,7 +54,8 @@ def main():
         if number == 0:
             fill(ROOT / "README.md", picture("readme", "benchmarks/charts") + report.summary(warm, SHOWN) + "\n"
                  f"Medians of {len(next(iter(warm['workloads']['small-sparse']['tools'].values()))['wall'])} runs of the whole command, each tool with its fastest number "
-                 f"of threads, files in the page cache. {about(warm)}. Versions: {versions(warm)}.\n")
+                 f"of threads, files in the page cache. {about(warm)}. Versions: {versions(warm)}.\n\n"
+                 f"[BENCHMARKS.md](BENCHMARKS.md) has all {len(warm['workloads'])} workloads, {len(names) - 1} more machine{'s' * (len(names) != 2)}, and what these numbers can't say.\n")
         whole += f"## {about(warm)}\n\n{picture(name, 'benchmarks/charts')}### Files in the page cache\n\n{report.summary(warm, list(warm['workloads']))}\n"
         files = [f"{name}-warm"]
         cold = RESULTS / f"{name}-cold.json"
