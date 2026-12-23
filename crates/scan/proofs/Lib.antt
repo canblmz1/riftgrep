@@ -1,0 +1,9 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Loops
+pub mod Masks
+pub mod Strings
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

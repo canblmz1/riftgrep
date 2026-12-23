@@ -6,9 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       targets: { type: string, default: "//crates/scan //crates/gunzip //crates/riftgrep" }
+      only: { type: string, default: "", description: "with a prefix or *, prints the open goals of one target" }
   workflow_call:
     outputs:
-      proved: { value: "${{ jobs.prove.outputs.proved }}", description: "true only if all targets were proved in this run" }
+      proved: { value: "${{ jobs.verdict.outputs.proved }}", description: "true only if all targets were proved in this run" }
   push:
     branches: [main]
     paths: ["crates/**", "third_party/**", "MODULE.bazel", ".bazelrc", "toolchain/REVISION", ".github/workflows/proofs.yml"]
@@ -25,10 +26,13 @@ jobs:
     outputs:
       ready: ${{ steps.look.outputs.cache-hit }}
       revision: ${{ steps.key.outputs.revision }}
+      targets: ${{ steps.key.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
       - id: key
-        run: echo "revision=$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "revision=$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
+          echo "targets=$(jq -cn '$ARGS.positional' --args $TARGETS)" >> "$GITHUB_OUTPUT"
       - id: look
         uses: actions/cache/restore@v6
         with: { path: /home/runner/work/rattle-src/rattle/build/rattle, key: "rattle-${{ steps.key.outputs.revision }}", lookup-only: true }
@@ -39,8 +43,10 @@ jobs:
     if: needs.compiler.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    outputs:
-      proved: ${{ steps.prove.outputs.proved }}
+    strategy:
+      fail-fast: false
+      matrix: { target: "${{ fromJSON(needs.compiler.outputs.targets) }}" }
+    name: "prove ${{ matrix.target }}"
     env:
       REVISION: ${{ needs.compiler.outputs.revision }}
     steps:
@@ -55,23 +61,33 @@ jobs:
           realpath ../rattle-src
           free -g && nproc && bazel --version
       - uses: actions/cache/restore@v6
-        with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}", restore-keys: "bazel-${{ env.REVISION }}-" }
+        with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}-${{ strategy.job-index }}", restore-keys: "bazel-${{ env.REVISION }}-" }
+      - name: Print the open goals
+        if: inputs.only != ''
+        run: |
+          target=${{ matrix.target }} only="${{ inputs.only }}"
+          [ "$only" = '*' ] && options=() || options=(-- --only "$only")
+          timeout 320m bazel run --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target:$(basename "$target").dev" "${options[@]}" 2>&1 | tee /tmp/goals.log || true
       - name: Prove
-        id: prove
+        if: inputs.only == ''
         run: |
           set -o pipefail
-          for target in $TARGETS; do
-            echo "::group::$target"
-            verdict=proved
-            timeout 320m bazel build --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target" 2>&1 | tee "/tmp/$(basename "$target").log" || { verdict="**not proved**"; failed="$failed $target"; }
-            echo "::endgroup::"
-            echo "- \`$target\` at $GITHUB_SHA with Rattle $REVISION: $verdict" >> "$GITHUB_STEP_SUMMARY"
-          done
-          [ -z "$failed" ] || { echo "::error::not proved:$failed"; exit 1; }
-          echo "proved=true" >> "$GITHUB_OUTPUT"
+          target=${{ matrix.target }} verdict=proved
+          timeout 320m bazel build --keep_going --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target" 2>&1 | tee "/tmp/$(basename "$target").log" || verdict="**not proved**"
+          echo "- \`$target\` at $GITHUB_SHA with Rattle $REVISION: $verdict" >> "$GITHUB_STEP_SUMMARY"
+          [ "$verdict" = proved ]
       - if: always()
         uses: actions/cache/save@v6
-        with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}" }
+        with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}-${{ strategy.job-index }}" }
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: proof-logs, path: /tmp/*.log, retention-days: 30 }
+        with: { name: "proof-logs-${{ strategy.job-index }}", path: /tmp/*.log, retention-days: 30 }
+  verdict:
+    needs: prove
+    if: inputs.only == ''
+    runs-on: ubuntu-24.04
+    outputs:
+      proved: ${{ steps.all.outputs.proved }}
+    steps:
+      - id: all
+        run: echo "proved=true" >> "$GITHUB_OUTPUT" # Reached only if every "prove" succeeded.

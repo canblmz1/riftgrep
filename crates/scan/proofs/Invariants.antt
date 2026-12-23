@@ -1,0 +1,46 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.scan.crate.given {𝓁} use lines-count_newlines-given, lines-line_end-given, lines-line_start-given
+from Rattle.scan.specs use Free, count
+from native.List use drop, length, take
+from std.Path use ◌≡◌
+
+abbrev pub lines-count_newlines : lines-count_newlines-given
+lines-count_newlines = record {
+  blocks = λ now.
+      now.from ≤ now.at × now.at ≤ now.to × now.to ≤ length now.text.now
+      × (now.count ≡ count 10 (take (now.at - now.from) (drop now.from now.text.now)));
+  blocks-measure = λ now. now.to - now.at;
+  tail = λ now.
+      now.from ≤ now.at × now.at ≤ now.to × now.to ≤ length now.text.now
+      × (now.count ≡ count 10 (take (now.at - now.from) (drop now.from now.text.now)));
+  tail-measure = λ now. now.to - now.at;
+}
+
+abbrev pub lines-line_start : lines-line_start-given
+lines-line_start = record {
+  blocks = λ now.
+      now.from ≤ now.at × now.at ≤ now.args.at × now.args.at ≤ length now.text.now
+      × Free 10 now.text.now now.at now.args.at;
+  blocks-measure = λ now. now.at - now.from;
+  tail = λ now.
+      now.from ≤ now.at × now.at ≤ now.args.at × now.args.at ≤ length now.text.now
+      × Free 10 now.text.now now.at now.args.at;
+  tail-measure = λ now. now.at - now.from;
+}
+
+abbrev pub lines-line_end : lines-line_end-given
+lines-line_end = record {
+  blocks = λ now.
+      now.args.at ≤ now.at × now.at ≤ now.to × now.to ≤ length now.text.now
+      × Free 10 now.text.now now.args.at now.at;
+  blocks-measure = λ now. now.to - now.at;
+  tail = λ now.
+      now.args.at ≤ now.at × now.at ≤ now.to × now.to ≤ length now.text.now
+      × Free 10 now.text.now now.args.at now.at;
+  tail-measure = λ now. now.to - now.at;
+}
