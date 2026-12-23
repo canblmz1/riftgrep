@@ -1,0 +1,156 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The steps of the kernels for lines, in the terms of their goals.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use LeadingZeros, TrailingZeros, count_ones
+from Rattle.scan.crate.proofs.Loops use count-le, count_more, count_one, equal_marks, join, one_byte
+from Rattle.scan.crate.proofs.Masks use first_mark, last_mark, no_mark, ones
+from Rattle.scan.specs use Free, bitmask, count, marks
+from native.Bool use eqb
+from native.List use drop, get_elem?, get_or, length, lengths, replicate, take, take-take
+from std.Bool use Bool, cond
+from std.List use List, [], zip_with, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+pub element : (text : List ℕ) (at value : ℕ) → get_elem? text at ≡ some value → get_or text at 0 ≡ value
+element [] at value found = absurd grind
+element (x ∷ text) zero value found = grind
+element (x ∷ text) (suc at) value found = element text at value found
+
+-- ---- The mask of 32 bytes
+
+pub mask_of : (byte at : ℕ) (text rest first block splat : List ℕ) (set : List Bool)
+    → rest ≡ drop at text
+    → first ≡ take 32 rest
+    → block ≡ take 32 first
+    → splat ≡ replicate 32 byte
+    → set ≡ zip_with eqb block splat
+    → bitmask set ≡ bitmask (marks byte (take 32 (drop at text)))
+mask_of byte at text rest first block splat set is_rest is_first is_block is_splat is_set =
+    let same : block ≡ take 32 (drop at text) =
+      is_block ∙ ap (take 32) (is_first ∙ ap (take 32) is_rest) ∙ take-take 32 32 (drop at text) in
+    ap bitmask (is_set ∙ ap₂ (zip_with eqb) same is_splat
+      ∙ equal_marks byte 32 (take 32 (drop at text)) (omega lengths))
+
+-- ---- Counting
+
+pub count_within : (byte n : ℕ) (xs : List ℕ) → count byte (take n xs) ≤ n
+count_within byte n xs = omega (count-le byte (take n xs), lengths)
+
+pub count_block : (byte : ℕ) (text : List ℕ) (from at mask : ℕ)
+    → from ≤ at
+    → mask ≡ bitmask (marks byte (take 32 (drop at text)))
+    → count byte (take (at + 32 - from) (drop from text))
+      ≡ count byte (take (at - from) (drop from text)) + count_ones 64 mask
+count_block byte text from at mask low is_mask =
+    count_more byte text from at 32 low
+    ∙ ap (λ n. count byte (take (at - from) (drop from text)) + n)
+        (sym (ap (count_ones 64) is_mask ∙ ones byte text at))
+
+pub count_byte : (byte : ℕ) (text : List ℕ) (from at value : ℕ)
+    → from ≤ at
+    → at < length text
+    → get_elem? text at ≡ some value
+    → count byte (take (at + 1 - from) (drop from text))
+      ≡ count byte (take (at - from) (drop from text)) + cond (eqb value byte) 1 0
+count_byte byte text from at value low inside found =
+    count_more byte text from at 1 low
+    ∙ ap (λ n. count byte (take (at - from) (drop from text)) + n)
+        (count_one byte text at inside ∙ ap (λ x. cond (eqb x byte) 1 0) (element text at value found))
+
+-- ---- Backwards, for `line_start`
+
+pub start_found : (byte : ℕ) (text : List ℕ) (from at to mask zeros : ℕ)
+    → 32 ≤ at - from
+    → at ≤ to
+    → to ≤ length text
+    → mask ≡ bitmask (marks byte (take 32 (drop (at - 32) text)))
+    → (mask ≡ 0 → ⊥)
+    → LeadingZeros 64 mask zeros
+    → Free byte text at to
+    → ((from ≤ at + 32 - zeros) × (at + 32 - zeros ≤ to))
+      × Free byte text (at + 32 - zeros) to
+      × (get_or text (at + 32 - zeros - 1) 0 ≡ byte)
+start_found byte text from at to mask zeros room inside end is_mask set leading after =
+    let before = at - 32 in
+    let there : before + 32 ≡ at = omega only room in
+    let positive : 0 < mask = omega only set in
+    let found = last_mark byte text before zeros (omega only (room, inside, end))
+      (subst (λ m. 0 < m) is_mask positive) (subst (λ m. LeadingZeros 64 m zeros) is_mask leading) in
+    let place : before + 64 - zeros ≡ at + 32 - zeros = omega only room in
+    let near : Free byte text (at + 32 - zeros) at =
+      subst (λ a. Free byte text a at) place
+        (subst (λ b. Free byte text (before + 64 - zeros) b) there found.2) in
+    ((omega only (room, found.0, found.1), omega only (room, inside, found.0)),
+      join byte text (at + 32 - zeros) at to near after,
+      ap (λ p. get_or text p 0) (omega only (room, found.0, found.1)) ∙ found.3)
+
+pub start_block : (byte : ℕ) (text : List ℕ) (from at to mask : ℕ)
+    → 32 ≤ at - from
+    → at ≤ to
+    → to ≤ length text
+    → mask ≡ bitmask (marks byte (take 32 (drop (at - 32) text)))
+    → mask ≡ 0
+    → Free byte text at to
+    → Free byte text (at - 32) to
+start_block byte text from at to mask room inside end is_mask none after =
+    let there : at - 32 + 32 ≡ at = omega only room in
+    join byte text (at - 32) at to
+      (subst (λ b. Free byte text (at - 32) b) there
+        (no_mark byte text (at - 32) (omega only (room, inside, end)) (sym is_mask ∙ none)))
+      after
+
+pub start_byte : (byte : ℕ) (text : List ℕ) (at to value : ℕ)
+    → 0 < at
+    → get_elem? text (at - 1) ≡ some value
+    → (value ≡ byte → ⊥)
+    → Free byte text at to
+    → Free byte text (at - 1) to
+start_byte byte text at to value some_left found other after =
+    let there : at - 1 + 1 ≡ at = omega only some_left in
+    join byte text (at - 1) at to
+      (subst (λ b. Free byte text (at - 1) b) there
+        (one_byte byte text (at - 1) (λ same. other (sym (element text (at - 1) value found) ∙ same))))
+      after
+
+-- ---- Forwards, for `line_end`
+
+pub end_found : (byte : ℕ) (text : List ℕ) (from at to mask zeros : ℕ)
+    → 32 ≤ to - at
+    → from ≤ at
+    → to ≤ length text
+    → mask ≡ bitmask (marks byte (take 32 (drop at text)))
+    → (mask ≡ 0 → ⊥)
+    → TrailingZeros 64 mask zeros
+    → Free byte text from at
+    → ((from ≤ at + zeros) × (at + zeros ≤ to))
+      × Free byte text from (at + zeros)
+      × (get_or text (at + zeros) 0 ≡ byte)
+end_found byte text from at to mask zeros room low end is_mask set trailing before =
+    let positive : 0 < mask = omega only set in
+    let found = first_mark byte text at zeros (omega only (room, end))
+      (subst (λ m. 0 < m) is_mask positive) (subst (λ m. TrailingZeros 64 m zeros) is_mask trailing) in
+    ((omega only low, omega only (room, found.0)), join byte text from at (at + zeros) before found.1, found.2)
+
+pub end_block : (byte : ℕ) (text : List ℕ) (from at to mask : ℕ)
+    → 32 ≤ to - at
+    → to ≤ length text
+    → mask ≡ bitmask (marks byte (take 32 (drop at text)))
+    → mask ≡ 0
+    → Free byte text from at
+    → Free byte text from (at + 32)
+end_block byte text from at to mask room end is_mask none before =
+    join byte text from at (at + 32) before
+      (no_mark byte text at (omega only (room, end)) (sym is_mask ∙ none))
+
+pub end_byte : (byte : ℕ) (text : List ℕ) (from at value : ℕ)
+    → get_elem? text at ≡ some value
+    → (value ≡ byte → ⊥)
+    → Free byte text from at
+    → Free byte text from (at + 1)
+end_byte byte text from at value found other before =
+    join byte text from at (at + 1) before
+      (one_byte byte text at (λ same. other (sym (element text at value found) ∙ same)))

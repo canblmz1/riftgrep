@@ -1,9 +1,157 @@
 -- Copyright 2026 The RiftGrep authors
 -- SPDX-License-Identifier: Apache-2.0
 
+-- The answers to the goals of `lines.rt`. The code in the checked dialect leaves none.
+
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Lines
 pub mod Loops
 pub mod Masks
 pub mod Strings
+from Prim.Native.Nat use ◌+◌, ◌-◌
+from Rattle.core.specs.Numbers.Bits use count_ones
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.scan.crate.needs {𝓁} as needs
+from Rattle.scan.crate.proofs.Lines use
+    count_block, count_byte, count_within, element, end_block, end_byte, end_found, mask_of,
+    start_block, start_byte, start_found
+from Rattle.scan.specs use Free, count
+from native.List use drop, get_or, take
+from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
+
+pub lines-newlines-returns : needs.lines-newlines-returns-goal
+lines-newlines-returns known =
+    known.to_bitmask.ensures.bits
+    ∙ mask_of 10 known.args.at known.args.text.now _ _ _ _ _
+        known.split_at.ensures.rest known.split_at-2.ensures.front known.from_slice.ensures.value
+        known.splat.ensures.value known.simd_eq.ensures.value
+
+-- ---- count_newlines
+
+pub lines-count_newlines-overflow_add-count : needs.lines-count_newlines-overflow_add-count-goal
+lines-count_newlines-overflow_add-count known =
+    omega (known.blocks.invariant.0, known.blocks.invariant.1, known.blocks.invariant.2,
+      known.blocks.invariant.3, known.blocks-test.is, known.count_ones.ensures.value.1,
+      known.ranges.text-length,
+      count_within 10 (known.blocks.at - known.args.from) (drop known.args.from known.args.text.now))
+
+pub lines-count_newlines-blocks-preserved : needs.lines-count_newlines-blocks-preserved-goal
+lines-count_newlines-blocks-preserved known =
+    let text = known.args.text.now in
+    let from = known.args.from in
+    let at = known.blocks.at in
+    let step = count_block 10 text from at known.newlines.result known.blocks.invariant.0
+      known.newlines.ensures.value in
+    (omega, omega, omega,
+      known.count.is ∙ ap₂ ◌+◌ known.blocks.invariant.3 known.count_ones.ensures.value.0 ∙ sym step
+      ∙ ap (λ a. count 10 (take (a - from) (drop from text))) (sym known.at.is))
+
+pub lines-count_newlines-overflow_add-count-2 : needs.lines-count_newlines-overflow_add-count-2-goal
+lines-count_newlines-overflow_add-count-2 known =
+    let before = count_within 10 (known.tail.at - known.args.from) (drop known.args.from known.args.text.now) in
+    grind_qf (before, known.tail.invariant.0, known.tail.invariant.1, known.tail.invariant.2,
+      known.tail.invariant.3, known.tail-test.is, known.ranges.text-length)
+
+pub lines-count_newlines-tail-preserved : needs.lines-count_newlines-tail-preserved-goal
+lines-count_newlines-tail-preserved known =
+    let text = known.args.text.now in
+    let from = known.args.from in
+    let at = known.tail.at in
+    let step = count_byte 10 text from at known.element-text.value known.tail.invariant.0
+      omega known.element-text.is in
+    (omega, omega, omega,
+      grind_qf (step, known.count.is, known.tail.invariant.3)
+      ∙ ap (λ a. count 10 (take (a - from) (drop from text))) (sym known.at.is))
+
+-- ---- line_start
+
+pub lines-line_start-returns-then-mask-ne0-clause-within :
+    needs.lines-line_start-returns-then-mask-ne0-clause-within-goal
+lines-line_start-returns-then-mask-ne0-clause-within known =
+    (start_found 10 known.args.text.now known.args.from known.blocks.at known.args.at _ _
+      known.blocks-test.is known.blocks.invariant.1 known.blocks.invariant.2
+      known.newlines-mask.ensures.value known.if-mask-ne0.is known.leading_zeros.ensures.value
+      known.blocks.invariant.3).0
+
+pub lines-line_start-returns-then-mask-ne0-clause-last :
+    needs.lines-line_start-returns-then-mask-ne0-clause-last-goal
+lines-line_start-returns-then-mask-ne0-clause-last known =
+    (start_found 10 known.args.text.now known.args.from known.blocks.at known.args.at _ _
+      known.blocks-test.is known.blocks.invariant.1 known.blocks.invariant.2
+      known.newlines-mask.ensures.value known.if-mask-ne0.is known.leading_zeros.ensures.value
+      known.blocks.invariant.3).1
+
+pub lines-line_start-returns-then-mask-ne0-clause-newline :
+    needs.lines-line_start-returns-then-mask-ne0-clause-newline-goal
+lines-line_start-returns-then-mask-ne0-clause-newline known _ =
+    (start_found 10 known.args.text.now known.args.from known.blocks.at known.args.at _ _
+      known.blocks-test.is known.blocks.invariant.1 known.blocks.invariant.2
+      known.newlines-mask.ensures.value known.if-mask-ne0.is known.leading_zeros.ensures.value
+      known.blocks.invariant.3).2
+
+pub lines-line_start-blocks-preserved : needs.lines-line_start-blocks-preserved-goal
+lines-line_start-blocks-preserved known =
+    (omega, omega, omega,
+      subst (λ a. Free 10 known.args.text.now a known.args.at) (sym known.at.is)
+        (start_block 10 known.args.text.now known.args.from known.blocks.at known.args.at _
+          known.blocks-test.is known.blocks.invariant.1 known.blocks.invariant.2
+          known.newlines-mask.ensures.value known.if-mask-ne0.is known.blocks.invariant.3))
+
+pub lines-line_start-returns-then-text-eq10-clause-newline :
+    needs.lines-line_start-returns-then-text-eq10-clause-newline-goal
+lines-line_start-returns-then-text-eq10-clause-newline known _ =
+    element known.args.text.now (known.tail.at - 1) _ known.element-text.is ∙ known.if-text-eq10.is
+
+pub lines-line_start-tail-preserved : needs.lines-line_start-tail-preserved-goal
+lines-line_start-tail-preserved known =
+    (omega, omega, omega,
+      subst (λ a. Free 10 known.args.text.now a known.args.at) (sym known.at.is)
+        (start_byte 10 known.args.text.now known.tail.at known.args.at _ omega known.element-text.is
+          known.if-text-eq10.is known.tail.invariant.3))
+
+-- ---- line_end
+
+pub lines-line_end-returns-then-mask-ne0-clause-within :
+    needs.lines-line_end-returns-then-mask-ne0-clause-within-goal
+lines-line_end-returns-then-mask-ne0-clause-within known =
+    (end_found 10 known.args.text.now known.args.at known.blocks.at known.args.to _ _
+      known.blocks-test.is known.blocks.invariant.0 known.blocks.invariant.2
+      known.newlines-mask.ensures.value known.if-mask-ne0.is known.trailing_zeros.ensures.value
+      known.blocks.invariant.3).0
+
+pub lines-line_end-returns-then-mask-ne0-clause-first :
+    needs.lines-line_end-returns-then-mask-ne0-clause-first-goal
+lines-line_end-returns-then-mask-ne0-clause-first known =
+    (end_found 10 known.args.text.now known.args.at known.blocks.at known.args.to _ _
+      known.blocks-test.is known.blocks.invariant.0 known.blocks.invariant.2
+      known.newlines-mask.ensures.value known.if-mask-ne0.is known.trailing_zeros.ensures.value
+      known.blocks.invariant.3).1
+
+pub lines-line_end-returns-then-mask-ne0-clause-newline :
+    needs.lines-line_end-returns-then-mask-ne0-clause-newline-goal
+lines-line_end-returns-then-mask-ne0-clause-newline known _ =
+    (end_found 10 known.args.text.now known.args.at known.blocks.at known.args.to _ _
+      known.blocks-test.is known.blocks.invariant.0 known.blocks.invariant.2
+      known.newlines-mask.ensures.value known.if-mask-ne0.is known.trailing_zeros.ensures.value
+      known.blocks.invariant.3).2
+
+pub lines-line_end-blocks-preserved : needs.lines-line_end-blocks-preserved-goal
+lines-line_end-blocks-preserved known =
+    (omega, omega, omega,
+      subst (Free 10 known.args.text.now known.args.at) (sym known.at.is)
+        (end_block 10 known.args.text.now known.args.at known.blocks.at known.args.to _
+          known.blocks-test.is known.blocks.invariant.2 known.newlines-mask.ensures.value
+          known.if-mask-ne0.is known.blocks.invariant.3))
+
+pub lines-line_end-returns-then-text-eq10-clause-newline :
+    needs.lines-line_end-returns-then-text-eq10-clause-newline-goal
+lines-line_end-returns-then-text-eq10-clause-newline known _ =
+    element known.args.text.now known.tail.at _ known.element-text.is ∙ known.if-text-eq10.is
+
+pub lines-line_end-tail-preserved : needs.lines-line_end-tail-preserved-goal
+lines-line_end-tail-preserved known =
+    (omega, omega, omega,
+      subst (Free 10 known.args.text.now known.args.at) (sym known.at.is)
+        (end_byte 10 known.args.text.now known.args.at known.tail.at _ known.element-text.is
+          known.if-text-eq10.is known.tail.invariant.3))
