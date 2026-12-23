@@ -10,7 +10,7 @@ pub mod Lines
 pub mod Loops
 pub mod Masks
 pub mod Strings
-from Prim.Native.Nat use ◌+◌, ◌-◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌
 from Rattle.core.specs.Numbers.Bits use count_ones
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.scan.crate.needs {𝓁} as needs
