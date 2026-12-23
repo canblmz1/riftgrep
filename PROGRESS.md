@@ -10,7 +10,7 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 | Decoder, search kernels, command line | Done; built by Rattle with proofs and at `-O3`, and tested |
 | Proofs | No undefined behaviour in the whole program; the kernels for strings and lines meet their contracts. [docs/verification.md](docs/verification.md) has what isn't proved |
 | Benchmarks | The proved program is measured, on two machines: [BENCHMARKS.md](BENCHMARKS.md) |
-| Release | Tried from end to end: proved twice with equal bytes, tested, packaged and installed. Nothing is published |
+| Release | [0.1.0](https://github.com/canblmz1/riftgrep/releases/tag/v0.1.0), proved twice with equal bytes, tested, packaged and installed by release.yml |
 
 ## 2026-12-23
 

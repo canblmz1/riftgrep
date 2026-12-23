@@ -1,13 +1,13 @@
 # Distribution
 
-Nothing has been published. This says what is prepared, and what each channel would take.
+This says where RiftGrep is published, and what other channels would take.
 
 | Channel | State |
 |---|---|
-| GitHub Releases | Prepared. `.github/workflows/release.yml` proves and builds twice, compares, packages, installs and tests. It can make a draft, which a person has to publish. |
+| GitHub Releases | Yes. `.github/workflows/release.yml` proves and builds twice, compares, packages, installs and tests. It can make a draft, which a person has to publish. |
 | `.tar.gz` with a static binary | Made by `tools/package.sh`, with the licenses of everything that is in the binary |
 | `.deb` for Debian and Ubuntu | Made by the same script. It has no dependencies. |
-| Arch Linux (AUR) | Possible as a `-bin` package once there is a release |
+| Arch Linux (AUR) | Possible as a `-bin` package |
 | Homebrew | Only in a tap of our own, and only on x86-64 Linux. The main repository builds formulas from source, and a compiler that takes hours to bootstrap doesn't fit there. |
 | Debian, Fedora and other distributions themselves | Not realistic now, for the same reason |
 | crates.io, npm, PyPI | They don't fit a Rattle program. The name was free on all three on 2026-12-22. |

@@ -43,9 +43,18 @@ Medians of 10 runs of the whole command, each tool with its fastest number of th
 
 ## Installation
 
-There is no release yet. Until then, RiftGrep has to be built from source, and its compiler first, which takes hours:
-[docs/distribution.md](docs/distribution.md) has the commands. It runs on x86-64 Linux with AVX2 (Intel since Haswell, AMD since Zen) and
-on nothing else. The binary is static and needs no libraries.
+The binary is static and runs on any x86-64 Linux whose processor has AVX2 (Intel since Haswell, AMD since Zen), and on nothing else.
+
+```sh
+base=https://github.com/canblmz1/riftgrep/releases/download/v0.1.0
+curl -LO $base/riftgrep-0.1.0-x86_64-linux.tar.gz -LO $base/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+tar xzf riftgrep-0.1.0-x86_64-linux.tar.gz
+sudo install riftgrep-0.1.0-x86_64-linux/riftgrep /usr/local/bin/
+```
+
+For Debian and Ubuntu there is also [a package](https://github.com/canblmz1/riftgrep/releases/tag/v0.1.0), without dependencies: `sudo apt install ./riftgrep_0.1.0_amd64.deb`.
+To build it from source, one has to build its compiler first, which takes hours: [docs/distribution.md](docs/distribution.md) has the commands.
 
 ## Quick start
 
