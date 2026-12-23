@@ -1,6 +1,6 @@
 # Hacker News
 
-*Draft. The numbers come from BENCHMARKS.md.*
+*Facts for a post, and not its text: Hacker News wants no generated or AI-edited text. Write it yourself. The numbers come from BENCHMARKS.md.*
 
 **Title:** Show HN: RiftGrep – search .gz logs without starting gzip for each file
 
