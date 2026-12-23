@@ -13,7 +13,7 @@ on:
   push:
     branches: [main]
     paths: ["crates/**", "third_party/**", "MODULE.bazel", ".bazelrc", "toolchain/REVISION", ".github/workflows/proofs.yml"]
-concurrency: { group: "proofs-${{ github.ref }}" }
+concurrency: { group: "proofs-${{ github.ref }}-${{ inputs.only }}-${{ inputs.targets }}" }
 permissions:
   contents: read
 env:
