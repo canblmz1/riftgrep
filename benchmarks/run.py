@@ -5,7 +5,7 @@
 Times whole commands, from the start of a process to its end. Each workload first has every tool's output compared with the
 right one (see verify_outputs.py), and a tool that differs isn't timed. Then all tools run in turn, in a new random order in each
 round, so that a slow phase of the machine hits all of them. A run that ends with another status than the one that was checked,
-or with another amount of output, or with a message, is an error.
+or prints other lines, or a message, is an error. If a workload couldn't be measured for RiftGrep, this ends with status 1.
 
 Output goes to a file in memory (/dev/shm), and not to /dev/null: GNU grep and ugrep recognize that, and stop at the first
 match, which would make them look very fast. Memory is measured in runs of its own, under GNU time, since a process that Python
@@ -103,23 +103,53 @@ def script_of(command):
 
 
 def once(command, data):
-    """Seconds, seconds of all its processors, its status, and how many bytes it wrote to its output and in messages."""
+    """Seconds, seconds of all its processors, its status, and how many bytes of messages it wrote. Its output is in OUTPUT."""
     with open(OUTPUT, "wb") as output, open(OUTPUT + ".messages", "wb") as messages:
         start = time.perf_counter()
         child = subprocess.Popen(script_of(command), cwd=data, stdout=output, stderr=messages)
         _, status, usage = os.wait4(child.pid, 0)
         seconds = time.perf_counter() - start
     child.returncode = os.waitstatus_to_exitcode(status)
-    return seconds, usage.ru_utime + usage.ru_stime, child.returncode, os.path.getsize(OUTPUT), os.path.getsize(OUTPUT + ".messages")
+    return seconds, usage.ru_utime + usage.ru_stime, child.returncode, os.path.getsize(OUTPUT + ".messages")
+
+
+class Printed:
+    """What the run that was checked printed. Some tools print files in another order each time, so then the sorted lines count."""
+
+    def __init__(self):
+        self.bytes, self.raw, self.lines = os.path.getsize(OUTPUT), self.hash(), self.digest()
+
+    @staticmethod
+    def hash():
+        with open(OUTPUT, "rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest()
+
+    @staticmethod
+    def digest():
+        from verify_outputs import digest
+        return digest(pathlib.Path(OUTPUT).read_bytes().split(b"\n"))
+
+    def again(self):
+        """Whether OUTPUT has the same lines now."""
+        return os.path.getsize(OUTPUT) == self.bytes and (self.hash() == self.raw or self.digest() == self.lines)
 
 
 def check(name, command, data, files, options, right):
-    """What is wrong with a tool's status, output or messages, or None, and the status and amounts of the run that this is about."""
+    """What is wrong with a tool's status, output or messages, or None, and the status and output of the run that this is about."""
     from verify_outputs import right_status, trouble
     lines, matched = right
-    run = once(command, data)[2:]
+    ended = once(command, data)[2]
     status = right_status(command, matched, share_of(files))
-    return trouble(name, run[0], pathlib.Path(OUTPUT).read_bytes(), pathlib.Path(OUTPUT + ".messages").read_bytes(), status, files, options, lines), run
+    why = trouble(name, ended, pathlib.Path(OUTPUT).read_bytes(), pathlib.Path(OUTPUT + ".messages").read_bytes(), status, files, options, lines)
+    return why, status, None if why else Printed()
+
+
+def same_again(workload, name, run, checked):
+    """Ends it all if a run, given by its status and bytes of messages, isn't like the one that was checked."""
+    _, status, printed = checked
+    if tuple(run) != (status, 0) or not printed.again():
+        raise SystemExit(f"{workload}: {name} ended with {run[0]}, {run[1]} bytes of messages and {os.path.getsize(OUTPUT)} of output, "
+                         f"or with other lines, and not like the run that was checked: {status} and {printed.bytes}")
 
 
 def clean_up():
@@ -127,12 +157,14 @@ def clean_up():
         pathlib.Path(OUTPUT + end).unlink(missing_ok=True)
 
 
-def largest_process(command, data):
+def largest_process(workload, name, command, data, checked):
     """KiB of its largest process, the most of three runs."""
     most = 0
     for _ in range(3):
-        with open(OUTPUT, "wb") as output:
-            subprocess.run(["/usr/bin/time", "-f", "%M", "-o", OUTPUT + ".time", *script_of(command)], cwd=data, stdout=output, stderr=subprocess.DEVNULL)
+        with open(OUTPUT, "wb") as output, open(OUTPUT + ".messages", "wb") as messages:
+            timed = ["/usr/bin/time", "-f", "%M", "-o", OUTPUT + ".time", *script_of(command)]
+            run = subprocess.run(timed, cwd=data, stdout=output, stderr=messages)
+        same_again(workload, name, (run.returncode, os.path.getsize(OUTPUT + ".messages")), checked)
         most = max(most, int(open(OUTPUT + ".time").read().split()[-1]))
     return most
 
@@ -172,7 +204,7 @@ def main():
               "cache": "cold" if options.cold else "warm", "load_before": os.getloadavg(),
               "data": {**{key: value for key, value in manifest.items() if key != "files"},
                        "manifest_sha256": hashlib.sha256((options.data / "manifest.json").read_bytes()).hexdigest()}, "workloads": {}}
-    rng = random.Random(1)
+    rng, incomplete = random.Random(1), False
     for workload in chosen:
         folder, pattern, extra, what = WORKLOADS[workload]
         files = files_of(manifest, folder)
@@ -181,7 +213,8 @@ def main():
         commands = {name: it for name, it in commands.items() if it}
         right = expected(options.data, files, pattern, extra)
         checked = {name: check(name, it, options.data, files, extra, right) for name, it in commands.items()}
-        wrong = {name: why for name, (why, _) in checked.items() if why}
+        wrong = {name: it[0] for name, it in checked.items() if it[0]}
+        incomplete |= any(name.startswith("riftgrep") for name in wrong)
         # All files together have one checksum here, and a file on its own has the one of its contents too.
         entry = {"what": what, "files": len(files), "bytes": sum(it["bytes"] for it in about), "contents": sum(it["contents"] for it in about),
                  "sha256": hashlib.sha256("".join(it["sha256"] for it in about).encode()).hexdigest() if len(files) > 1 else about[0]["sha256"],
@@ -195,17 +228,16 @@ def main():
                 if options.cold:
                     subprocess.run("sync; echo 3 | sudo tee /proc/sys/vm/drop_caches", shell=True, check=True, stdout=subprocess.DEVNULL)
                 runs[name].append(once(commands[name], options.data))
-                if runs[name][-1][2:] != checked[name][1]:
-                    raise SystemExit(f"{workload}: {name} ended with {runs[name][-1][2:]}, but the run that was checked with {checked[name][1]}")
+                same_again(workload, name, runs[name][-1][2:], checked[name])
             rounds += 1
         for name, samples in runs.items():
             walls = [it[0] for it in samples]
             middle = statistics.median(walls)
             entry["tools"][name] = {
                 "threads": available[name][0], "command": command_for(available[name][1], workload, files, shown=True),
-                "status": samples[0][2], "output_bytes": samples[0][3], "wall": walls, "cpu_all": [it[1] for it in samples], "median": middle, "least": min(walls),
+                "status": checked[name][1], "output_bytes": checked[name][2].bytes, "wall": walls, "cpu_all": [it[1] for it in samples], "median": middle, "least": min(walls),
                 "mad": statistics.median(abs(it - middle) for it in walls), "cpu": statistics.median(it[1] for it in samples),
-                "largest_process_kib": largest_process(commands[name], options.data), "contents_mb_per_s": entry["contents"] / 1e6 / middle}
+                "largest_process_kib": largest_process(workload, name, commands[name], options.data, checked[name]), "contents_mb_per_s": entry["contents"] / 1e6 / middle}
         result["workloads"][workload] = entry
         print(f"\n{workload}: {entry['what']} ({entry['files']} files, {entry['contents'] / 1e6:.0f} MB, {rounds} rounds)")
         for name, it in sorted(entry["tools"].items(), key=lambda pair: pair[1]["median"]):
@@ -218,6 +250,7 @@ def main():
     clean_up()
     options.out.parent.mkdir(parents=True, exist_ok=True)
     options.out.write_text(json.dumps(result, indent=1) + "\n")
+    sys.exit(incomplete)
 
 
 if __name__ == "__main__":

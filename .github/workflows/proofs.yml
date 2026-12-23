@@ -71,7 +71,7 @@ jobs:
         run: |
           target=${{ matrix.target }} only="${{ inputs.only }}"
           [ "$only" = '*' ] && options=() || options=(-- --only "$only")
-          timeout 320m bazel run --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target:$(basename "$target").dev" "${options[@]}" 2>&1 | tee /tmp/goals.log || true
+          timeout 320m bazel run --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "${target%:*}:$(basename "${target%:*}").dev" "${options[@]}" 2>&1 | tee /tmp/goals.log || true
       - name: Prove
         if: inputs.only == ''
         run: |
@@ -81,7 +81,7 @@ jobs:
           echo "- \`$target\` at $GITHUB_SHA with Rattle $REVISION: $verdict" >> "$GITHUB_STEP_SUMMARY"
           [ "$verdict" = proved ]
       - name: Keep the program that the verdict is about
-        if: inputs.only == '' && matrix.target == '//crates/riftgrep'
+        if: inputs.only == '' && startsWith(matrix.target, '//crates/riftgrep')
         run: |
           # Bazel makes riftgrep.verdict only with proofs, and a list of axioms only for a program that has some.
           built=bazel-bin/crates/riftgrep/riftgrep
@@ -89,7 +89,7 @@ jobs:
           cmp "$built" "$built.verdict"
           [ ! -s "$built.verdict.axioms" ] || { cat "$built.verdict.axioms"; exit 1; }
           install -D -m 755 "$built" /tmp/proved/riftgrep && ls -l /tmp/proved && sha256sum /tmp/proved/riftgrep | tee -a "$GITHUB_STEP_SUMMARY"
-      - if: inputs.only == '' && matrix.target == '//crates/riftgrep'
+      - if: inputs.only == '' && startsWith(matrix.target, '//crates/riftgrep')
         uses: actions/upload-artifact@v7
         with: { name: "riftgrep-proved${{ inputs.fresh && '-fresh' || '' }}", path: /tmp/proved, retention-days: 30 }
       - if: ${{ always() && !inputs.fresh }}

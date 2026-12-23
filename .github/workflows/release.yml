@@ -34,9 +34,7 @@ jobs:
       - name: Both proved builds have to give the same bytes
         run: chmod +x /tmp/one/riftgrep /tmp/two/riftgrep && sha256sum /tmp/one/riftgrep /tmp/two/riftgrep && cmp /tmp/one/riftgrep /tmp/two/riftgrep
       - name: The published measurements have to be of this program
-        run: |
-          measured=$(jq -r .riftgrep_sha256 benchmarks/results/*.json | sort -u)
-          [ "$measured" = "$(sha256sum < /tmp/one/riftgrep | cut -d' ' -f1)" ] || { echo "::error::measured: $measured"; exit 1; }
+        run: python3 benchmarks/check_results.py /tmp/one/riftgrep
       - name: Package
         run: bash tools/package.sh "$SOURCE" /tmp/one/riftgrep dist
       - name: Install the packages as a user would, and test what is installed

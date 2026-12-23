@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""report.py RESULT.json [--charts FOLDER] [--workloads A,B,..] [--best]: the Markdown tables of a result of run.py, and its charts.
+"""report.py RESULT.json [--summary] [--charts FOLDER] [--workloads A,B,..] [--best]: a result of run.py in Markdown, and its charts.
 
 Every number in a table or a chart comes from the file. Nothing is typed by hand.
 """
@@ -60,6 +60,19 @@ def fastest(rows):
     return [(tool, it) for tool, it in rows if not ((name := re.sub(r" -[jJP]\s?\d+", "", tool)) in seen or seen.add(name))]
 
 
+def summary(result, names):
+    """One line for each workload: RiftGrep, the fastest of all others, and zgrep, each with its fastest number of threads."""
+    lines = ["| Workload | RiftGrep | Fastest other tool | RiftGrep's speed relative to it | zgrep |", "|---|---:|---:|---:|---:|"]
+    for name in names:
+        entry = result["workloads"][name]
+        rows = ranked(entry)
+        ours = next(it["median"] for tool, it in rows if tool.startswith("riftgrep"))
+        other, best = next((tool, it["median"]) for tool, it in rows if not tool.startswith("riftgrep"))
+        zgrep = next((duration(it["median"]) for tool, it in rows if "zgrep" in tool), "")
+        lines.append(f"| {entry['what'][0].upper() + entry['what'][1:]} | {duration(ours)} | `{other.replace('|', chr(92) + '|')}`: {duration(best)} | {best / ours:.2f}× | {zgrep} |")
+    return "\n".join(lines) + "\n"
+
+
 def chart(result, names, theme, best):
     """One panel for each workload, with its own scale from 0. Shorter is better."""
     row, left, width, right = 24, 176, 776, 74
@@ -93,10 +106,13 @@ def chart(result, names, theme, best):
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument("result", type=pathlib.Path)
     parser.add_argument("--charts", type=pathlib.Path); parser.add_argument("--workloads", default="small-sparse,rotated-sparse,large-sparse,large-dense")
+    parser.add_argument("--summary", action="store_true", help="only one table, with a line for each workload")
     parser.add_argument("--best", action="store_true", help="in charts, show each tool only with its fastest number of threads")
     options = parser.parse_args()
     result = json.loads(options.result.read_text())
     machine = result["machine"]
+    if options.summary:
+        return print(summary(result, options.workloads.split(",") if options.workloads != "all" else list(result["workloads"])))
     print(f"- **Machine:** {machine['cpu']}, {machine['processors']} threads, {machine['memory_mib'] / 1024:.1f} GiB, {machine['system']}, Linux {machine['kernel']}")
     print("- **Versions:** " + result["riftgrep"] + "; " + "; ".join(machine["versions"].values()))
     print(f"- **Cache:** {result['cache']}. **Load before and after:** {result['load_before'][0]:.2f}, {result['load_after'][0]:.2f}")

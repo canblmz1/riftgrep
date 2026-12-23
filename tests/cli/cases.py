@@ -214,6 +214,7 @@ def main():
         stays_open(["-q", ""], b"\n", 0)
         stays_open(["-L", "-m0", "x"], b"", 1, b"(standard input)\n")
         stays_open(["-L", "-v", ""], b"", 1, b"(standard input)\n")
+        stays_open(["-q", "--json", "-v", ""], b"", 1)
         if os.name != "nt":
             # Lines of a stream that isn't next are written once it is, even if the stream has no more for now.
             os.mkfifo(folder / "slow")

@@ -10,7 +10,7 @@ import gzip, hashlib, os, pathlib, shutil, sys
 
 
 def digest(lines):
-    return hashlib.sha256(b"\n".join(sorted(lines))).hexdigest()
+    return hashlib.sha256(b"".join(line + b"\n" for line in sorted(lines))).hexdigest()
 
 
 def selected(contents, pattern, folds):

@@ -68,10 +68,11 @@ pub struct Options {
 }
 
 impl Options {
-    /// Whether no line can be selected, whatever the files have. ripgrep's JSON still says how much was searched.
+    /// Whether no line can be selected, whatever the files have. ripgrep's JSON still says how much was searched,
+    /// but nobody sees that with `-q`.
     pub fn selects_none(&self) -> bool {
         let excludes_all = self.is_inverted && self.patterns.iter().any(|it| it.is_empty());
-        self.most == Some(0) || excludes_all && self.mode != Mode::Json
+        self.most == Some(0) || excludes_all && (self.mode != Mode::Json || self.is_quiet)
     }
 }
 

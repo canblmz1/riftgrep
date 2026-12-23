@@ -21,8 +21,8 @@ workloads.
   them. The exact commands are in the raw data.
 - **Parallel pipelines too.** For several files, `zgrep` and `igzip | grep` also run under `xargs -P`, as someone in a hurry would do it.
 - **Right output first.** A script works out from the files what should be printed, with Python and none of the tools. A tool that
-  prints anything else, writes an error or ends with an unexpected status isn't timed, and the report says so. Each timed run has to
-  end with the same status and as much output as the first.
+  prints anything else, writes an error or ends with the wrong status isn't timed, and the report says so. Each timed run has to
+  end with the same status and the same lines as the run that was checked, and without a message.
 - **Output goes to a file in memory**, and not to `/dev/null`. GNU grep and ugrep notice that one and stop at the first match.
 - The order of the tools is random in each round, so that a slow phase of the machine hits all alike.
 - The report has the median and the median absolute deviation (MAD). The raw data has every run, the commands, and the checksums of
