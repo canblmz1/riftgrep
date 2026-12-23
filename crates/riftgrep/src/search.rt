@@ -55,7 +55,8 @@ pub fn search(
     output: &mut Output<'_>,
 ) -> Outcome {
     let name = || String::from_utf8_lossy(source.name()).into_owned();
-    let mut reader = match Reader::open(source, buffers) {
+    let mut wants_more = !options.selects_none();
+    let mut reader = match Reader::open(source, buffers, wants_more) {
         Ok(reader) => reader,
         Err(error) => {
             if !options.is_silent {
@@ -82,7 +83,6 @@ pub fn search(
 
     // The text before this was searched. It always is the start of a line.
     let mut at = 0;
-    let mut wants_more = options.most != Some(0);
     while wants_more && !reader.is_over {
         let dropped = reader.advance(at);
         at -= dropped;
@@ -107,7 +107,7 @@ pub fn search(
             }
         }
         if reader.is_stream {
-            output.flush_if_next();
+            output.hand_over();
         }
     }
 

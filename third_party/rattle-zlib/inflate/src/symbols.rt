@@ -154,6 +154,17 @@ fn find(tables: &Tables, bits: Bits) -> Found {
     }
 }
 
+/// The first literal of an entry that has two, if only that one's bits are all there. Who reads a stream may wait for it.
+#[inline(never)]
+fn first_literal(tables: &Tables, bits: Bits) -> Option<(Step, u8)> {
+    let (symbol, length) = tables.main.code.find(bits.word);
+    if length > 0 && length as u64 <= bits.count && symbol < 256 {
+        Some((literals(symbol as u16, 1), length as u8))
+    } else {
+        None
+    }
+}
+
 /// Why the decoder returned.
 #[derive(Clone, Copy, Debug)]
 pub enum Stop {
@@ -225,6 +236,12 @@ pub fn symbols(
         }
         bits = bits.fill(input);
         let (step, total) = match find(tables, bits) {
+            Found::Entry(step, total) if total < NUMBER && total as u64 > bits.count => {
+                match first_literal(tables, bits) {
+                    Some(first) => first,
+                    None => return (bits, end, missing),
+                }
+            }
             Found::Entry(step, total) => (step, total),
             Found::End(length) => {
                 return if length > bits.count {

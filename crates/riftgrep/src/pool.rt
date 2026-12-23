@@ -44,12 +44,37 @@ struct Files {
     given: usize,
 }
 
+/// The output of a file that isn't next, or its first part, if it is a stream that has no more for now.
+struct Early {
+    output: Vec<u8>,
+    is_whole: bool,
+}
+
 struct Queue {
     /// The file whose output is next.
     turn: usize,
-    /// The output of later files that were searched.
-    done: BTreeMap<usize, Vec<u8>>,
+    early: BTreeMap<usize, Early>,
+    /// How much memory `early` takes.
     waiting: usize,
+}
+
+impl Queue {
+    fn take(&mut self, index: usize) -> Option<Early> {
+        let early = self.early.remove(&index)?;
+        self.waiting -= early.output.capacity() + PLACE;
+        Some(early)
+    }
+
+    /// Keeps the output until its turn comes, or gives it back if there is no memory for it.
+    fn keep(&mut self, index: usize, output: Vec<u8>, is_whole: bool) -> Option<Vec<u8>> {
+        let size = output.capacity() + PLACE;
+        if self.waiting + size > MOST_WAITING {
+            return Some(output);
+        }
+        self.waiting += size;
+        self.early.insert(index, Early { output, is_whole });
+        None
+    }
 }
 
 struct Shared {
@@ -89,13 +114,40 @@ impl Output<'_> {
         self.buffer.clear();
     }
 
-    /// Writes what there is if no other file comes first, so that nobody waits for lines that were found.
-    pub fn flush_if_next(&mut self) {
-        if !self.has_turn && !self.buffer.is_empty() {
-            self.has_turn = self.shared.queue.lock().unwrap().turn == self.index;
+    /// For a stream, before a read that may take long: writes what there is, or leaves it to the thread that ends the
+    /// file before this one. So nobody waits for lines that were found.
+    pub fn hand_over(&mut self) {
+        if self.buffer.is_empty() {
+            return;
         }
-        if self.has_turn {
-            self.flush();
+        if !self.has_turn {
+            let mut queue = self.shared.queue.lock().unwrap();
+            if queue.turn != self.index {
+                self.join_early(&mut queue);
+                let len = self.buffer.len() as u64;
+                let output = std::mem::take(&mut self.buffer);
+                match queue.keep(self.index, output, false) {
+                    None => {
+                        self.written += len;
+                        return;
+                    }
+                    Some(output) => self.buffer = output,
+                }
+                while queue.turn != self.index {
+                    queue = self.shared.moved.wait(queue).unwrap();
+                }
+            }
+            self.has_turn = true;
+        }
+        self.flush();
+    }
+
+    /// Puts what was handed over before, if it is still there, in front of what is in the buffer.
+    fn join_early(&mut self, queue: &mut Queue) {
+        if let Some(Early { mut output, .. }) = queue.take(self.index) {
+            self.written -= output.len() as u64;
+            output.extend_from_slice(&self.buffer);
+            self.buffer = output;
         }
     }
 
@@ -122,11 +174,11 @@ impl Output<'_> {
     fn finish(mut self) -> Vec<u8> {
         let mut queue = self.shared.queue.lock().unwrap();
         if queue.turn != self.index {
-            let size = self.buffer.capacity() + PLACE;
-            if queue.waiting + size <= MOST_WAITING {
-                queue.waiting += size;
-                queue.done.insert(self.index, std::mem::take(&mut self.buffer));
-                return Vec::new();
+            self.join_early(&mut queue);
+            let output = std::mem::take(&mut self.buffer);
+            match queue.keep(self.index, output, true) {
+                None => return Vec::new(),
+                Some(output) => self.buffer = output,
             }
             while queue.turn != self.index {
                 queue = self.shared.moved.wait(queue).unwrap();
@@ -136,12 +188,15 @@ impl Output<'_> {
         queue.turn += 1;
         loop {
             let turn = queue.turn;
-            let Some(more) = queue.done.remove(&turn) else { break };
-            queue.waiting -= more.capacity() + PLACE;
-            self.buffer.extend_from_slice(&more);
+            let Some(more) = queue.take(turn) else { break };
+            self.buffer.extend_from_slice(&more.output);
             if self.buffer.len() >= LONG {
                 output::write(&self.buffer);
                 self.buffer.clear();
+            }
+            if !more.is_whole {
+                // Its thread goes on from here.
+                break;
             }
             queue.turn += 1;
         }
@@ -209,7 +264,7 @@ pub fn search_all(options: &Options) -> Totals {
     let threads = ready.len();
     let shared = Shared {
         files: Mutex::new(Files { walk, ready, given: 0 }),
-        queue: Mutex::new(Queue { turn: 0, done: BTreeMap::new(), waiting: 0 }),
+        queue: Mutex::new(Queue { turn: 0, early: BTreeMap::new(), waiting: 0 }),
         moved: Condvar::new(),
         totals: Mutex::new(Totals {
             searches: 0,

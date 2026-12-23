@@ -3,7 +3,7 @@
 """large.py BINARY: searches texts of more than 4 GiB, where a place or a length no longer fits into 32 bits.
 
 gzip stores a text's length modulo 2^32, so the length has to be compared modulo 2^32 too. If there is a /usr/bin/time, this
-also checks that no search takes more than 16 MiB of memory.
+also checks that no search takes more than 16 MiB of memory. Then it searches lines of nearly 1 GiB, and one that is longer.
 """
 import json, os, pathlib, subprocess, sys, tempfile, zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +16,22 @@ LINES = BLOCKS * (len(BLOCK) // len(LINE)) + 1
 START = BLOCKS * len(BLOCK)
 MOST_KIB = 16 << 10
 TIME = pathlib.Path("/usr/bin/time")
+
+
+def long_lines(binary, folder):
+    """Lines may be up to 1 GiB long, wherever they start. The files have holes, so they take no space."""
+    failures = 0
+    for name, lengths, status in (("fits", (600, 500, 700, 700), 0), ("too-long", (600, 1100, 10), 2)):
+        with open(folder / name, "wb") as file:
+            for length in lengths:
+                file.seek((length << 20) - 1, os.SEEK_CUR)
+                file.write(b"\n")
+        run = subprocess.run([binary, "-c", "-a", "", name], cwd=folder, capture_output=True)
+        right = b"%d\n" % (len(lengths) if status == 0 else 1)
+        if (run.returncode, run.stdout) != (status, right) or (b"longer than 1 GiB" in run.stderr) != (status == 2):
+            failures += 1
+            print(f"FAILED: lines of {lengths} MiB: status {run.returncode}, {run.stdout!r}, {run.stderr[-300:]!r}")
+    return failures
 
 
 def main():
@@ -70,6 +86,8 @@ def main():
                 if not cases[case][2](run) or memory > MOST_KIB:
                     failures += 1
                     print(f"FAILED: {case}: status {run.returncode}, {memory} KiB, {run.stdout[-300:]!r}, {run.stderr[-300:]!r}")
+        if os.name != "nt" and os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") > 3 << 30:
+            failures += long_lines(binary, folder)
         print(f"{len(cases) - failures} of {len(cases)} right, with {START + len(LAST):,} bytes each and at most {peak or '?'} KiB of memory")
         return failures
 

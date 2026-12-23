@@ -39,10 +39,8 @@ fn main() {
 }
 
 fn run(options: &Options) -> i32 {
-    // As for grep, nothing is read or counted if no line can be selected. ripgrep's JSON still says how much was searched.
-    let excludes_all = options.is_inverted && options.patterns.iter().any(|it| it.is_empty());
-    let selects_none = options.most == Some(0) || excludes_all && options.mode != Mode::Json;
-    if selects_none && options.mode != Mode::WithoutMatch {
+    // As for grep, nothing is read or counted if no line can be selected.
+    if options.selects_none() && options.mode != Mode::WithoutMatch {
         return NOT_MATCHED;
     }
     let totals = pool::search_all(options);

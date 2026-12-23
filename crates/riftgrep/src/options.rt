@@ -67,6 +67,14 @@ pub struct Options {
     pub threads: usize,
 }
 
+impl Options {
+    /// Whether no line can be selected, whatever the files have. ripgrep's JSON still says how much was searched.
+    pub fn selects_none(&self) -> bool {
+        let excludes_all = self.is_inverted && self.patterns.iter().any(|it| it.is_empty());
+        self.most == Some(0) || excludes_all && self.mode != Mode::Json
+    }
+}
+
 pub enum Request {
     Search(Options),
     Show(&'static str),

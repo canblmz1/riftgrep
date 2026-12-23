@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """cases.py BINARY: fixed cases of riftgrep's command line: errors, statuses, standard input, directories and limits."""
-import gzip, json, os, pathlib, struct, subprocess, sys, tempfile, threading, zlib
+import gzip, json, os, pathlib, struct, subprocess, sys, tempfile, threading, time, zlib
 
 TEXT = b"one ERROR here\ntwo\nthree error\nfour ERROR ERROR"
 checks = failures = 0
@@ -47,6 +47,25 @@ def main():
                 failures += 1
                 print(f"FAILED: riftgrep {words}\n  status {run.returncode}, expected {status}\n  output {run.stdout[:200]}"
                       f"\n  expected {(output or b'')[:200]}\n  messages {run.stderr[:300]}, expected {error}")
+
+        def stays_open(words, stdin, status, output=b""):
+            """Runs it with a standard input that has this much and doesn't end."""
+            global checks, failures
+            checks += 1
+            run = subprocess.Popen([binary, *words], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            guard = threading.Timer(10, run.kill); guard.start()
+            try:
+                run.stdin.write(stdin); run.stdin.flush()
+            except OSError:
+                pass  # It may be done already.
+            got = run.stdout.read(); ended = run.wait(); guard.cancel()
+            try:
+                run.stdin.close()
+            except OSError:
+                pass
+            if (ended, got) != (status, output):
+                failures += 1
+                print(f"FAILED: {words} on a stream that stays open: status {ended}, expected {status}, output {got[:200]}")
 
         three = b"one ERROR here\nfour ERROR ERROR\n"
         for path in ["a.gz", "plain.log", "misnamed.txt", "misnamed.gz", "zeros.gz", "name.gz", "header-crc.gz"]:
@@ -184,7 +203,40 @@ def main():
             if (run.returncode, first, rest, message) != (0, b"an ERROR\n", b"two ERROR\n", b""):
                 failures += 1
                 print(f"FAILED: a stream in parts: status {run.returncode}, {first}, {rest}, {message}")
+        # Every line that is all there is found while the stream stays open, down to the last bit. These codes have one bit for a
+        # newline, so the decoder takes two at a time.
+        packer = zlib.compressobj(9, zlib.DEFLATED, 31, 9, zlib.Z_HUFFMAN_ONLY)
+        skewed = packer.compress(b"\n" * 5_000 + bytes(range(97, 123)) * 4) + packer.flush()
+        for count in [*range(100, 109), 300, 301]:
+            lines = len(zlib.decompressobj(31).decompress(skewed[:count]))
+            stays_open(["-m", str(lines), "-c", ""], skewed[:count], 0, b"%d\n" % lines)
+        # Nor does it wait for a second byte, or for anything that can't change the answer.
+        stays_open(["-q", ""], b"\n", 0)
+        stays_open(["-L", "-m0", "x"], b"", 1, b"(standard input)\n")
+        stays_open(["-L", "-v", ""], b"", 1, b"(standard input)\n")
         if os.name != "nt":
+            # Lines of a stream that isn't next are written once it is, even if the stream has no more for now.
+            os.mkfifo(folder / "slow")
+            for words in (["-j2"], ["-j2", "--json"]):
+                checks += 1
+                run = subprocess.Popen([binary, *words, "x", "slow", "-"], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                guard = threading.Timer(10, run.kill); guard.start()
+                with open(folder / "slow", "wb") as slow:
+                    for part in (b"x1\n", b"x2\n", b"x3\n"):
+                        run.stdin.write(part); run.stdin.flush(); time.sleep(0.05)
+                    slow.write(b"x0\n")
+                lines = [run.stdout.readline() for _ in range(4 if len(words) == 1 else 7)]
+                run.stdin.write(b"x4\n"); run.stdin.close()
+                lines += run.stdout.read().splitlines(True); status = run.wait(); guard.cancel()
+                if len(words) == 1:
+                    good = lines == [b"slow:x0\n"] + [b"(standard input):x%d\n" % i for i in (1, 2, 3, 4)]
+                else:
+                    ends = [(i, json.loads(it)["data"]["stats"]["bytes_printed"]) for i, it in enumerate(lines) if b'"type":"end"' in it]
+                    good = len(ends) == 2 and ends[0][1] == len(b"".join(lines[:ends[0][0]])) and \
+                        ends[1][1] == len(b"".join(lines[ends[0][0] + 1:ends[1][0]]))
+                if not good or status != 0:
+                    failures += 1
+                    print(f"FAILED: a stream behind a slow one: {words}, status {status}, {lines}")
             for words, stdin in ((["x", "log"], None), (["x"], "log")):
                 checks += 1
                 (folder / "log").write_bytes(b"x\n" * 200_000)

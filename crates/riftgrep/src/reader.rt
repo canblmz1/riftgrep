@@ -107,8 +107,8 @@ fn describe(problem: Problem) -> &'static str {
 }
 
 impl<'a> Reader<'a> {
-    /// Opens a file and reads its start.
-    pub fn open(source: &Source, buffers: &'a mut Buffers) -> io::Result<Reader<'a>> {
+    /// Opens a file, and reads its start if anything of it will be looked at.
+    pub fn open(source: &Source, buffers: &'a mut Buffers, reads: bool) -> io::Result<Reader<'a>> {
         let (mut handle, file) = match source {
             Source::Path(path) => {
                 let file = File::open(OsStr::from_bytes(path))?;
@@ -124,9 +124,10 @@ impl<'a> Reader<'a> {
         }
         // How far a file is read before a search ends mustn't depend on the files before it.
         buffers.window.truncate(WINDOW);
-        let mut filled = handle.read(&mut buffers.input)?;
+        let mut filled = if reads { handle.read(&mut buffers.input)? } else { 0 };
         let mut is_last = filled == 0;
-        while filled < 2 && !is_last {
+        // The first byte alone says that a file isn't gzip, and a stream may have no other for long.
+        while filled == 1 && !is_last && buffers.input[0] == 0x1f {
             let count = handle.read(&mut buffers.input[filled..])?;
             is_last = count == 0;
             filled += count;
@@ -190,7 +191,8 @@ impl<'a> Reader<'a> {
             self.seen = self.end;
             let room = self.buffers.window.len() - self.end;
             if room < if self.is_gzip { LEAST_ROOM } else { 1 } {
-                if self.buffers.window.len() >= LONGEST && from == dropped && self.end >= LONGEST - LEAST_ROOM {
+                let is_full = self.buffers.window.len() >= LONGEST && from == dropped && self.end >= LONGEST - LEAST_ROOM;
+                if is_full && count_newlines(&self.buffers.window, 0, self.end) == 0 {
                     self.fail("a line is longer than 1 GiB".to_string());
                 }
                 break;
