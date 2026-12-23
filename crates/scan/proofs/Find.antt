@@ -80,7 +80,7 @@ differs bytes folds text rest own_bytes own_folds at i x fold byte is_rest is_by
     inside other there =
     let here = equation bytes folds text rest own_bytes own_folds at i x fold byte
       is_rest is_bytes is_folds at_x at_fold at_byte in
-    other (sym here.0 ∙ there i (subst (λ xs. i < length xs) is_bytes inside) ∙ here.1)
+    other (sym here.0 ∙ there.1 i (subst (λ xs. i < length xs) is_bytes inside) ∙ here.1)
 
 -- ---- The mask of one block
 

@@ -4,10 +4,11 @@
 -- What the search kernels promise. Texts are lists of bytes, and places in them count from 0.
 
 from Prim.Native.Nat use bit_or, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Text.Char use is_ascii_alphabetic
 pub from Rattle.core.specs.Numbers.Simd use bitmask, both, replicate
 from native.Bool use eqb
 from native.List use get_or, length
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, ◌&&◌
 from std.List use List, [], map, zip_with, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -25,10 +26,26 @@ Free byte text from to = (i : ℕ) → from ≤ i → i < to → get_or text i 0
 abbrev pub marks : (byte : ℕ) → List ℕ → List Bool
 marks byte = map (λ x. eqb x byte)
 
--- The text has the string at this place. A byte of the text is combined with a fold before it is compared.
+-- What a byte of a string is combined with. If its case doesn't matter, that sets the bit that a letter's two cases differ in.
+abbrev pub fold_of : (ignores_case : Bool) (byte : ℕ) → ℕ
+fold_of ignores_case byte = cond (ignores_case && is_ascii_alphabetic byte) 32 0
+
+abbrev pub folds_of : (ignores_case : Bool) → List ℕ → List ℕ
+folds_of ignores_case = map (fold_of ignores_case)
+
+abbrev pub bytes_of : (ignores_case : Bool) → List ℕ → List ℕ
+bytes_of ignores_case = map (λ x. bit_or x (fold_of ignores_case x))
+
+-- What the search needs of a string: a fold for each byte, and two places in it unless it is empty.
+abbrev pub Ready : (bytes folds : List ℕ) (first second : ℕ) → Type 0
+Ready bytes folds first second =
+    (length folds ≡ length bytes) × (0 < length bytes → (first < length bytes) × (second < length bytes))
+
+-- The text has the string at this place, all of it. A byte of the text is combined with a fold before it is compared.
 abbrev pub IsAt : (bytes folds text : List ℕ) (place : ℕ) → Type 0
 IsAt bytes folds text place =
-    (k : ℕ) → k < length bytes → bit_or (get_or text (place + k) 0) (get_or folds k 0) ≡ get_or bytes k 0
+    (place + length bytes ≤ length text)
+    × ((k : ℕ) → k < length bytes → bit_or (get_or text (place + k) 0) (get_or folds k 0) ≡ get_or bytes k 0)
 
 -- The string is at no place from `from` on and before `stop`.
 abbrev pub Missing : (bytes folds text : List ℕ) (from stop : ℕ) → Type 0

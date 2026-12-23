@@ -17,6 +17,14 @@ pub struct Needle {
     second: usize,
 }
 
+/// What `Needle::new` combines a byte of the string with.
+#[inline(always)]
+fn fold_of(byte: u8, ignores_case: bool) -> u8
+    ensures { result ≡ specs.fold_of ignores_case byte }
+{
+    if ignores_case && byte.is_ascii_alphabetic() { 32 } else { 0 }
+}
+
 /// About how common a byte is in logs and source text, from 0 to 9.
 fn commonness(byte: u8) -> u8 {
     match byte {
@@ -33,13 +41,18 @@ fn commonness(byte: u8) -> u8 {
 
 impl Needle {
     /// `ignores_case` is about ASCII letters only.
-    pub fn new(text: &[u8], ignores_case: bool) -> Needle {
+    pub fn new(text: &[u8], ignores_case: bool) -> Needle
+        ensures string { result.bytes ≡ specs.bytes_of ignores_case text.now }
+        ensures cases { result.folds ≡ specs.folds_of ignores_case text.now }
+        ensures ready { specs.Ready result.bytes result.folds result.first result.second }
+    {
         let mut bytes = Vec::with_capacity(text.len());
         let mut folds = Vec::with_capacity(text.len());
         let mut i = 0;
         'bytes: while i < text.len() {
-            let fold = if ignores_case && text[i].is_ascii_alphabetic() { 32 } else { 0 };
-            bytes.push(text[i] | fold);
+            let byte = text[i];
+            let fold = fold_of(byte, ignores_case);
+            bytes.push(byte | fold);
             folds.push(fold);
             i += 1;
         }
@@ -80,6 +93,14 @@ impl Needle {
     fn is_at(&self, text: &[u8], at: usize) -> bool
         ensures found { result ≡ true → specs.IsAt self.now.bytes self.now.folds text.now at }
         ensures missed { result ≡ false → specs.IsAt self.now.bytes self.now.folds text.now at → ⊥ }
+        panics_only_if {
+            specs.Ready self.now.bytes self.now.folds self.now.first self.now.second
+            × at + length self.now.bytes ≤ length text.now → ⊥
+        }
+        total_if {
+            specs.Ready self.now.bytes self.now.folds self.now.first self.now.second
+            × at + length self.now.bytes ≤ length text.now
+        }
     {
         let text = text.split_at(at).1;
         let (bytes, folds) = (self.bytes.as_slice(), self.folds.as_slice());
@@ -97,7 +118,14 @@ impl Needle {
     #[inline(never)]
     pub fn find(&self, text: &[u8], from: usize, to: usize) -> Option<usize>
         ensures { specs.IsFirst self.now.bytes self.now.folds text.now from to result }
+        panics_only_if {
+            specs.Ready self.now.bytes self.now.folds self.now.first self.now.second × to ≤ length text.now → ⊥
+        }
+        total_if {
+            specs.Ready self.now.bytes self.now.folds self.now.first self.now.second × to ≤ length text.now
+        }
     {
+        assert!(to <= text.len());
         let len = self.bytes.len();
         if len == 0 {
             return if from <= to { Some(from) } else { None };

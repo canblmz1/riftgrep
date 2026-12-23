@@ -1,0 +1,38 @@
+-- Copyright 2026 The RiftGrep authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The steps of making a string to look for.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.scan.crate.proofs.Lines use element
+from native.List use get_elem?, get_or, length, take, take-suc, take_of_length-le
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+map_append : (f : ℕ → ℕ) (s t : List ℕ) → map f (s ++ t) ≡ map f s ++ map f t
+map_append _ [] _ = refl
+map_append f (x ∷ s) t = ap (λ rest. f x ∷ rest) (map_append f s t)
+
+-- One more byte of the text gives one more element.
+pub pushed : (f : ℕ → ℕ) (text own new : List ℕ) (i next x y : ℕ)
+    → own ≡ map f (take i text)
+    → get_elem? text i ≡ some x
+    → i < length text
+    → y ≡ f x
+    → new ≡ own ++ (y ∷ [])
+    → next ≡ i + 1
+    → new ≡ map f (take next text)
+pushed f text own new i next x y before at_i inside is_y is_new is_next =
+    let last = get_or text i 0 ∷ [] in
+    let of_next : suc i ≡ next = omega only is_next in
+    let longer : take i text ++ last ≡ take next text =
+      sym (take-suc text i 0 inside) ∙ ap (λ n. take n text) of_next in
+    is_new ∙ ap₂ ◌++◌ before (ap (λ v. v ∷ []) (is_y ∙ ap f (sym (element text i x at_i))))
+    ∙ sym (map_append f (take i text) last) ∙ ap (map f) longer
+
+pub all_pushed : (f : ℕ → ℕ) (text own : List ℕ) (i : ℕ)
+    → own ≡ map f (take i text)
+    → length text ≤ i
+    → own ≡ map f text
+all_pushed f text own i before done = before ∙ ap (map f) (take_of_length-le text done)

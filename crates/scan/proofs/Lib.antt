@@ -9,6 +9,7 @@ pub mod Find
 pub mod Lines
 pub mod Loops
 pub mod Masks
+pub mod Needles
 pub mod Strings
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌
 from Rattle.core.specs.Numbers.Bits use count_ones

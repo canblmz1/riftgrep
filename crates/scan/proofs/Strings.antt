@@ -11,7 +11,7 @@ from Rattle.scan.crate.proofs.Loops use before_or_after
 from Rattle.scan.crate.proofs.Masks use clear_below, set_at
 from Rattle.scan.specs use IsAt, Missing, bitmask, both, lanes
 from native.Bits use
-    bit_and-le_left, test_bit, test_bit-bit_and, test_bit-div-two-pow, test_bit-suc,
+    bit_and-le_left, bit_and-le_right, test_bit, test_bit-bit_and, test_bit-div-two-pow, test_bit-suc,
     test_bit_of_lt-two-pow, two-pow-pos, zero-test_bit
 from native.Bool use eqb
 from native.List use
@@ -63,7 +63,7 @@ hit : (bytes folds text : List ℕ) (place at k : ℕ)
 hit bytes folds text place at k inside fits below here =
     let index : at + place + k ≡ at + k + place = omega in
     grind_qf only (lane (get_or folds place 0) (get_or bytes place 0) text (at + place) k fits below,
-      ap (λ p. get_or text p 0) index, here place inside)
+      ap (λ p. get_or text p 0) index, here.1 place inside)
 
 -- The mask of one block, from the two bytes of the string that are compared first.
 pub excluded : (bytes folds text : List ℕ) (first second at k : ℕ)
@@ -151,6 +151,9 @@ cleared bytes folds text at mask zeros some known wrong others k below clear her
 
 pub smaller : (mask : ℕ) → mask < 2 ^ 32 → bit_and mask (mask - 1) < 2 ^ 32
 smaller mask small = omega only (bit_and-le_left mask (mask - 1), small)
+
+pub shrinks : (mask : ℕ) → (mask ≡ 0 → ⊥) → bit_and mask (mask - 1) < mask
+shrinks mask some = omega only (bit_and-le_right mask (mask - 1), some)
 
 pub within : (mask zeros : ℕ) → 0 < mask → mask < 2 ^ 32 → TrailingZeros 64 mask zeros → zeros < 32
 within mask zeros some small known =

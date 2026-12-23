@@ -27,7 +27,8 @@ def long_lines(binary, folder):
                 file.seek((length << 20) - 1, os.SEEK_CUR)
                 file.write(b"\n")
         run = subprocess.run([binary, "-c", "-a", "", name], cwd=folder, capture_output=True)
-        right = b"%d\n" % (len(lengths) if status == 0 else 1)
+        # Of a line that is too long, the start is searched, as of a damaged file.
+        right = b"%d\n" % (len(lengths) if status == 0 else 2)
         if (run.returncode, run.stdout) != (status, right) or (b"longer than 1 GiB" in run.stderr) != (status == 2):
             failures += 1
             print(f"FAILED: lines of {lengths} MiB: status {run.returncode}, {run.stdout!r}, {run.stderr[-300:]!r}")

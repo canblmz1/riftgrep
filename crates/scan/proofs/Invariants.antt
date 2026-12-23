@@ -6,9 +6,9 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use bit_or, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.scan.crate.given {𝓁} use
     lines-count_newlines-given, lines-line_end-given, lines-line_start-given,
-    needle-impl-Needle-find-given, needle-impl-Needle-is_at-given
+    needle-impl-Needle-find-given, needle-impl-Needle-is_at-given, needle-impl-Needle-new-given
 from Rattle.scan.crate.proofs.Strings use Excluded
-from Rattle.scan.specs use Free, Missing, count
+from Rattle.scan.specs use Free, Missing, bytes_of, count, folds_of
 from native.List use drop, get_or, length, take
 from std.Path use ◌≡◌
 
@@ -48,12 +48,24 @@ lines-line_end = record {
   tail-measure = λ now. now.to - now.at;
 }
 
+abbrev pub needle-impl-Needle-new : needle-impl-Needle-new-given
+needle-impl-Needle-new = record {
+  bytes = λ now.
+      now.i ≤ length now.text.now
+      × (now.bytes ≡ bytes_of now.ignores_case (take now.i now.text.now))
+      × (now.folds ≡ folds_of now.ignores_case (take now.i now.text.now));
+  rarest = λ now. 0 < length now.text.now → now.first < length now.text.now;
+  other = λ now. 0 < length now.text.now → now.second < length now.text.now;
+}
+
 abbrev pub needle-impl-Needle-is_at : needle-impl-Needle-is_at-given
 needle-impl-Needle-is_at = record {
   same = λ now.
-      (k : ℕ) → k < now.i →
+      now.i ≤ length now.args.self.now.bytes × now.args.at + now.i ≤ length now.args.text.now
+      × ((k : ℕ) → k < now.i →
         bit_or (get_or now.args.text.now (now.args.at + k) 0) (get_or now.args.self.now.folds k 0)
-        ≡ get_or now.args.self.now.bytes k 0;
+        ≡ get_or now.args.self.now.bytes k 0);
+  same-measure = λ now. length now.args.self.now.bytes - now.i;
 }
 
 abbrev pub needle-impl-Needle-find : needle-impl-Needle-find-given
@@ -61,10 +73,13 @@ needle-impl-Needle-find = record {
   blocks = λ now.
       now.args.from ≤ now.at × now.at ≤ now.stop
       × Missing now.args.self.now.bytes now.args.self.now.folds now.args.text.now now.args.from now.at;
+  blocks-measure = λ now. now.stop - now.at;
   candidates = λ now.
       now.mask < 2 ^ 32
       × Excluded now.args.self.now.bytes now.args.self.now.folds now.args.text.now now.at now.mask;
+  candidates-measure = λ now. now.mask;
   tail = λ now.
       now.args.from ≤ now.at × now.at ≤ now.stop
       × Missing now.args.self.now.bytes now.args.self.now.folds now.args.text.now now.args.from now.at;
+  tail-measure = λ now. now.stop - now.at;
 }
