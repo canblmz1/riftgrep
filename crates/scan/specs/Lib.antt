@@ -9,6 +9,7 @@ from native.Bool use eqb
 from native.List use get_or, length
 from std.Bool use Bool, cond
 from std.List use List, [], map, zip_with, ◌∷◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
 -- How often a byte is in a list.
@@ -36,3 +37,10 @@ Missing bytes folds text from stop = (i : ℕ) → from ≤ i → i < stop → I
 -- Which of 32 bytes are this one, after the fold.
 abbrev pub lanes : (fold byte : ℕ) → List ℕ → List Bool
 lanes fold byte block = zip_with eqb (zip_with bit_or block (replicate 32 fold)) (replicate 32 byte)
+
+-- The first place from `from` on where the string is and ends at `to` or before. None means that there is no such place.
+abbrev pub IsFirst : (bytes folds text : List ℕ) (from to : ℕ) → Option ℕ → Type 0
+IsFirst bytes folds text from to (some place) =
+    (from ≤ place) × (place + length bytes ≤ to) × IsAt bytes folds text place × Missing bytes folds text from place
+IsFirst bytes folds text from to none =
+    (place : ℕ) → from ≤ place → place + length bytes ≤ to → IsAt bytes folds text place → ⊥

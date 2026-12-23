@@ -77,7 +77,10 @@ impl Needle {
 
     /// Whether the text has the string at this place, where it has room for it.
     #[inline(always)]
-    fn is_at(&self, text: &[u8], at: usize) -> bool {
+    fn is_at(&self, text: &[u8], at: usize) -> bool
+        ensures found { result ≡ true → specs.IsAt self.now.bytes self.now.folds text.now at }
+        ensures missed { result ≡ false → specs.IsAt self.now.bytes self.now.folds text.now at → ⊥ }
+    {
         let text = text.split_at(at).1;
         let (bytes, folds) = (self.bytes.as_slice(), self.folds.as_slice());
         let mut i = 0;
@@ -92,7 +95,9 @@ impl Needle {
 
     /// The first place from `from` on where `text[..to]` has the string.
     #[inline(never)]
-    pub fn find(&self, text: &[u8], from: usize, to: usize) -> Option<usize> {
+    pub fn find(&self, text: &[u8], from: usize, to: usize) -> Option<usize>
+        ensures { specs.IsFirst self.now.bytes self.now.folds text.now from to result }
+    {
         let len = self.bytes.len();
         if len == 0 {
             return if from <= to { Some(from) } else { None };

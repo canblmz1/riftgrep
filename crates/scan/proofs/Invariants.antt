@@ -3,10 +3,13 @@
 
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use ◌-◌, ◌≤◌
-from Rattle.scan.crate.given {𝓁} use lines-count_newlines-given, lines-line_end-given, lines-line_start-given
-from Rattle.scan.specs use Free, count
-from native.List use drop, length, take
+from Prim.Native.Nat use bit_or, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.scan.crate.given {𝓁} use
+    lines-count_newlines-given, lines-line_end-given, lines-line_start-given,
+    needle-impl-Needle-find-given, needle-impl-Needle-is_at-given
+from Rattle.scan.crate.proofs.Strings use Excluded
+from Rattle.scan.specs use Free, Missing, count
+from native.List use drop, get_or, length, take
 from std.Path use ◌≡◌
 
 abbrev pub lines-count_newlines : lines-count_newlines-given
@@ -43,4 +46,25 @@ lines-line_end = record {
       now.args.at ≤ now.at × now.at ≤ now.to × now.to ≤ length now.text.now
       × Free 10 now.text.now now.args.at now.at;
   tail-measure = λ now. now.to - now.at;
+}
+
+abbrev pub needle-impl-Needle-is_at : needle-impl-Needle-is_at-given
+needle-impl-Needle-is_at = record {
+  same = λ now.
+      (k : ℕ) → k < now.i →
+        bit_or (get_or now.args.text.now (now.args.at + k) 0) (get_or now.args.self.now.folds k 0)
+        ≡ get_or now.args.self.now.bytes k 0;
+}
+
+abbrev pub needle-impl-Needle-find : needle-impl-Needle-find-given
+needle-impl-Needle-find = record {
+  blocks = λ now.
+      now.args.from ≤ now.at × now.at ≤ now.stop
+      × Missing now.args.self.now.bytes now.args.self.now.folds now.args.text.now now.args.from now.at;
+  candidates = λ now.
+      now.mask < 2 ^ 32
+      × Excluded now.args.self.now.bytes now.args.self.now.folds now.args.text.now now.at now.mask;
+  tail = λ now.
+      now.args.from ≤ now.at × now.at ≤ now.stop
+      × Missing now.args.self.now.bytes now.args.self.now.folds now.args.text.now now.args.from now.at;
 }
