@@ -21,8 +21,11 @@ left out rather than kept where nobody checks them, since they are about whole s
 
 Plain Rattle has no run-time checks. First, all kernels were written in it, and the decoder relied on fuzzing alone. Then the checks were
 measured with rustc on two logs, three runs each: without them the decoder made 940 to 1569 MB/s, and with them 790 to 1618. If they cost anything, it is
-less than the noise of that machine. So the decoder, the checksum and the string search moved to the Rust dialect, where a mistake can't corrupt memory. This has to be measured again
-with Rattle's own compiler.
+less than the noise of that machine. So the decoder, the checksum and the string search moved to the Rust dialect, where a mistake can't corrupt memory.
+
+Later measurements were better, and show a small cost. On three server processors, rustc's code with checked arithmetic took 0 to 10% longer than the same without, and 14% in one case, and it
+kept the checks of indices in both. Rattle without checks couldn't be measured, since plain Rattle drops no values by itself and the code would have to be
+rewritten. It stays as it is: that is a fair price, and the dialect is also why the proof of memory safety needed no work by hand.
 
 ## 4. Recognize gzip by contents, never by name
 
@@ -66,3 +69,15 @@ GNU grep and ugrep notice when their output goes there and stop at the first mat
 
 Found bugs count more than purity: the same sources under rustc, with overflow checks, found a stale position between
 members on the first fuzzing run. Results of that build are never published as RiftGrep's.
+
+## 12. Release the program that was proved, and not one like it
+
+At first, `tools/build.sh` made the release with `--unproved`, and the proofs were checked beside it. But Rattle promises nothing for a program that is built
+without proofs, where even safe code can corrupt memory if the compiler has a bug that a proof would catch. So the program that comes out of the proof is
+the one that is tested, measured and packaged. A release is proved a second time without stored results, and the two have to be equal.
+
+## 13. Contracts for the kernels only
+
+The search and line kernels are small, use vectors and are easy to get wrong at the edges, so a contract says much with few words. It says that they end and don't panic, too. A contract for the
+decoder would have to define DEFLATE in parts, with a window that moves. Upstream did that for whole streams, and it is far more text
+than our program. For that, the tests have to do.

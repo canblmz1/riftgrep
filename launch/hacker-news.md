@@ -18,7 +18,8 @@ It is written in Rattle, a research language that looks like Rust and can check 
 - There is no carry-less multiplication in Rattle, so the CRC-32 is folded with exclusive ors over a sparse multiple of the polynomial, an idea from the
   Chorba paper. I found one whose terms are all whole bytes apart, so it needs no shifts.
 - My first benchmark was wrong. ugrep and GNU grep stop at the first match if their output is /dev/null.
-- The program as a whole isn't verified. docs/verification.md says what is proved, what is checked at run time and what is only tested.
+- The whole program is proved to have no undefined behaviour, and the search kernels are proved to find the right places. That the decoder unpacks correctly
+  is only tested. docs/verification.md says exactly what is proved, and what has to be trusted.
 
 What it can't do: regular expressions, formats other than gzip, and anything but x86-64 Linux with AVX2. Rattle is an unmaintained research preview,
 so please don't use this in production. If you need more than fixed strings, ugrep -z is very good.

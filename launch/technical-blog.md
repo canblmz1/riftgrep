@@ -35,11 +35,11 @@ and decoding as a whole became 14% faster.
 
 Rattle comes with a fast DEFLATE decoder among its examples. It decodes a whole stream into one buffer, though, and a search tool
 that needs as much memory as the file has contents isn't much use. Making it stop at any point, even in the middle of a symbol, and go on later was the
-hardest part of the project. The price was its proofs, which are about whole streams.
+hardest part of the project. The price was its contracts, which are about whole streams.
 
 Now each thread has a window of 256 KiB, which fits into the second level of cache. The text is decoded, checksummed and searched while it is still there.
 
-## Four bugs that I liked
+## Five bugs that I liked
 
 **The benchmark that was too good.** ugrep searched 128 MB in 5 ms. It turned out that ugrep and GNU grep notice when their output goes to
 `/dev/null`, and stop at the first match, since nobody will see the rest. Look for this in your own benchmarks. Ours write to a file in memory now.
@@ -54,17 +54,28 @@ window", so for a pipe, the answer depended on how much the writer had written s
 whenever fewer than 8 bytes were left, since it loads 8 at a time. A complete file of 22 bytes, sent through a pipe that stayed open, was never
 searched. Now it decodes every symbol whose bits are there.
 
-A model in Python found the binary files, by comparing thousands of random files and options. The model has 118 lines and no
-idea of speed. I would write it first next time.
+**The two symbols that came as one.** The decoder's table gives two symbols at once if both are short. If a stream paused after the first one's bits, the table
+said "not enough", and a line that was complete had to wait. That is the same bug again, in a rarer form, and it took a second pair of eyes to see it.
+
+Most other mistakes were found by a model in Python, which has about a hundred lines and no idea of speed, and thousands of random files and options. I would write it
+first next time.
 
 ## What about the proofs?
 
-I had expected to write about proofs of vector loops here. The more useful discovery was a smaller one. Plain Rattle doesn't check bounds
-at run time: you prove them, or a mistake is undefined behaviour. But Rattle also has a dialect that checks them, as Rust does, and there the compiler can prove
-by itself that memory stays intact. My fastest loops were first in plain Rattle, unproved, which gave me C's safety with extra steps. I measured
-what the checks cost, and couldn't find it in the noise. So everything without a proof has moved to the dialect.
+Plain Rattle doesn't check bounds at run time: you prove them, or a mistake is undefined behaviour. But Rattle also has a dialect that checks them, as Rust
+does, and there the compiler proves by itself that memory stays intact. My fastest loops were first in plain Rattle, unproved, which gave me C's safety with
+extra steps. I measured what checked arithmetic costs in rustc's build, and it was mostly less than a tenth of the time, and on one processor nothing. So everything moved to the dialect, but for the loops that find lines.
 
-RESULTS: what was proved in the end, in the words of docs/verification.md.
+That made the first proof nearly free. The whole program, decoder and threads included, is proved to have no undefined behaviour, and I wrote
+nothing by hand for the parts in the dialect.
+
+The second proof was work. The functions that find the string and the lines have contracts, such as "the result is the first place of the
+string, or there is none". They compare 32 bytes at a time and turn the outcome into a number with one bit for each byte, so the proofs are about bits: that the
+lowest one that is set is the first place that is left to look at, and that `mask & (mask - 1)` clears just that one. I wrote these lemmas while the compiler was still being built, with
+only the proof checker. When it was done, it asked 28 questions that it couldn't answer by itself, and the lemmas answered them.
+
+What isn't proved: that the decoder unpacks correctly, and that the program prints the right lines. For that there are tests. And a proof is
+worth as much as the checker that accepts it, which is young as well.
 
 ## Building a compiler that doesn't exist yet
 
@@ -72,7 +83,7 @@ There are no binaries of Rattle's compiler. It is written in Rattle, and the fir
 source, very slowly. That takes hours on a big machine and more than GitHub's limit of six hours on a free one, so our workflow
 stops, saves its state, and goes on in the next job.
 
-RESULTS: how long it took, and whether the hash equals the one that others report.
+It took about four and a half hours in all. The last two stages compile the compiler with itself, and give the same file, byte for byte.
 
 ## Should you use it?
 

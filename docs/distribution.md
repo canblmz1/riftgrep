@@ -4,7 +4,7 @@ Nothing has been published. This says what is prepared, and what each channel wo
 
 | Channel | State |
 |---|---|
-| GitHub Releases | Prepared. `.github/workflows/release.yml` builds twice, compares, packages, installs and tests. It can make a draft, which a person has to publish. |
+| GitHub Releases | Prepared. `.github/workflows/release.yml` proves and builds twice, compares, packages, installs and tests. It can make a draft, which a person has to publish. |
 | `.tar.gz` with a static binary | Made by `tools/package.sh`, with the licenses of everything that is in the binary |
 | `.deb` for Debian and Ubuntu | Made by the same script. It has no dependencies. |
 | Arch Linux (AUR) | Possible as a `-bin` package once there is a release |
@@ -24,8 +24,11 @@ git clone https://github.com/canblmz1/riftgrep && cd riftgrep
 bash toolchain/fetch.sh ../rattle-src
 bash toolchain/bootstrap.sh ../rattle-src antt stage1 stage2 stage3 stage4
 (cd ../rattle-src/rattle/build && sha256sum -c "$OLDPWD/toolchain/SHA256SUMS")   # the compiler that others got from the same sources
-bash tools/build.sh ../rattle-src build/riftgrep -O3 --whole-program
-python3 tests/cli/cases.py build/riftgrep
+bazel build //crates/riftgrep     # checks all proofs, which takes about ten minutes the first time, and builds
+python3 tests/cli/cases.py bazel-bin/crates/riftgrep/riftgrep
 ```
+
+`MODULE.bazel` looks for Rattle in `../rattle-src`. Without Bazel, `bash tools/build.sh ../rattle-src build/riftgrep -O3 --whole-program` builds in
+under two minutes, but checks no proofs. Such a program has none of the guarantees of [verification.md](verification.md).
 
 `toolchain/REVISION` pins the compiler. The same sources and compiler give the same bytes, which the release workflow checks.

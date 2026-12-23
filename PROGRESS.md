@@ -6,12 +6,26 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
 
 | Part | State |
 |---|---|
-| Compiler built from pinned sources | Stage 1 of 5 is done, after 3 hours and 14 minutes on GitHub's runners |
-| Decoder, search kernels, command line | Written; tested under rustc |
-| The same, compiled by Rattle | [Compiled by the stage 1 compiler](https://github.com/canblmz1/riftgrep/actions/runs/51151471341), which has no optimizer, and the tests pass. The final compiler comes later |
-| Proofs | The lemmas for the line kernels and for the string search are checked. None of the code is yet, which needs the compiler |
-| Benchmark suite | Written; results wait for the Rattle build |
-| Release | Nothing published |
+| Compiler built from pinned sources | [Done](https://github.com/canblmz1/riftgrep/actions/runs/51104816153), in about four and a half hours on GitHub's runners. Its last two stages are equal, and its hash is the one in `toolchain/SHA256SUMS` |
+| Decoder, search kernels, command line | Done; built by Rattle with proofs and at `-O3`, and tested |
+| Proofs | No undefined behaviour in the whole program; the kernels for strings and lines meet their contracts. [docs/verification.md](docs/verification.md) has what isn't proved |
+| Benchmark suite | Written; the results of the proved program are being measured |
+| Release | Prepared; nothing published |
+
+## 2026-12-23
+
+- The compiler was finished in the night. Everything compiled with it without a change, and all tests pass.
+- Proved the kernels for lines, whose 17 open goals the lemmas of the day before answered at the first try.
+- Gave the search for a string a contract, "the first place, or none", and proved it. It had 6 open goals.
+- Found that tests, benchmark and release used a build without proofs, for which Rattle promises nothing. They use the proved program now, and
+  a release is proved twice.
+- A third review by Codex had 20 findings, and nearly all were right. In the program: a line of a compressed stream could wait for the next bits although it
+  was complete, a first line of one byte waited too, a stream's lines could stay in memory while its thread waited, `-L -m0` read what it didn't
+  need, and a line after one of 600 MB could count as too long. The first four are about streams that pause, which the random tests never do; there are tests for
+  each now. In the proofs: the contract of the search said nothing about ending, and allowed a match past the end of the text. It says more now, down to how
+  `new` prepares the string, with 11 answers by hand instead of 6. In the benchmark: a wrong status or an unfinished line could count as right.
+- Codex looked at the fixes too, with 9 findings. In the program, `-q --json -v ''` waited for input that couldn't change the answer. In the benchmark, a run could
+  have printed other lines of the same length. All are fixed or written down.
 
 ## 2026-12-22
 

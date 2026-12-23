@@ -27,7 +27,7 @@ files from anywhere. In a first measurement with rustc, on one laptop, the check
 4. The window's front is dropped, but for the unfinished line and the 32 KiB that matches may reach back to.
 
 The window has 256 KiB: large enough to make turns rare, and small enough for the second level of cache. If a line fills
-it, it doubles, up to 1 GiB. Everything else has a fixed size. A header's name, comment and extra field are skipped as
+it, it doubles, up to 1 GiB and a few hundred bytes of room for the decoder. A longer line is an error. Everything else has a fixed size. A header's name, comment and extra field are skipped as
 they arrive, since a file could make them endless.
 
 Members follow each other without a gap, so a line may start in one and end in the next. A match can't reach back into an
@@ -42,15 +42,18 @@ matches is never split into lines. Newlines are counted only for `-n` and `--jso
 ## Threads and order
 
 Each thread takes the next file from the walk, which lists a directory only when it gets there. So a large tree gives its first
-results early, and its paths aren't all in memory. The output is in the order of the files, whatever the number of threads,
+results early, and its paths aren't all in memory. Those of one directory are, with those of its parents that are still to come, since they are sorted: a million
+files in one directory take about as much memory as `ls` needs for them. The output is in the order of the files, whatever the number of threads,
 because of one rule: only the file whose turn it is may write.
 
 - A file that is searched before its turn leaves its output in a queue of at most 16 MiB. A file without output takes a small place there
   too, or a slow first file and a million empty ones would fill the memory.
-- One whose output grows past 1 MiB before its turn waits, and then writes directly.
+- One that finds more than 1 MiB of output at a time before its turn waits, and then writes directly.
+- A stream leaves what it has in the queue before each read that may take long, and whoever ends the file before it writes that. Only the queue's 16 MiB
+  limit how much this can become.
 
-The file whose turn it is always has a thread, since files are taken in order. So the wait ends, and memory is bounded by
-the threads and not by the output.
+The file whose turn it is always has a thread, since files are taken in order. So the wait ends, and the output's memory is bounded by
+the threads and not by its size.
 
 One gzip stream is decoded by one thread. Decoding one stream on many cores, as rapidgzip does, is possible future work.
 
@@ -62,6 +65,12 @@ decides it, even if the pipe stays open.
 
 How a pipe's contents come in parts must not change the answer. So the rule that a zero byte in the first 64 KiB makes a file binary is for files
 only, since for a pipe one would have to wait for that much. A zero byte in a line that would be printed counts for both.
+
+## Its own output
+
+`riftgrep x log >> log` would feed itself for ever. So a file is an error if it is also the standard output, which device and inode tell. With
+`-c`, `-l` and `-q` it isn't, as for grep: they write a line for each file at most, so it ends. Rattle's
+library gives these only for a path, so they are asked of `/proc/self/fd/1`. Without `/proc`, this protection is missing.
 
 ## Damage
 

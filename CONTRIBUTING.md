@@ -24,8 +24,8 @@ python3 tests/cli/differential.py /tmp/rs/target/checked/riftgrep --rounds 500
 bash tests/kernels/decoder.sh /tmp/rs/target/checked/kernels 1
 ```
 
-CI then builds your change with the Rattle compiler and runs the same tests on that. To do so yourself, build the compiler
-once with `toolchain/fetch.sh` and `toolchain/bootstrap.sh`, and then run `tools/build.sh`.
+CI runs these tests for each pull request. On `main`, it builds with the Rattle compiler too, checks the proofs, and runs the same tests on that program.
+To do so yourself, build the compiler once, as [docs/distribution.md](docs/distribution.md) says, and then run `bazel build //crates/riftgrep`.
 
 ## Rules
 

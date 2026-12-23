@@ -3,9 +3,11 @@
 **Don't use RiftGrep on files from people you don't trust, in production, or with elevated rights.** Rattle is a research
 preview that upstream advises against for production, and neither it nor RiftGrep has had a security audit.
 
-The decoder is where a hostile file could do harm. Its arithmetic and indices are checked at run time, so a mistake there should end the
-program and not corrupt memory. That relies on a young compiler. [docs/verification.md](docs/verification.md) lists what is proved,
-what is checked and what is only tested.
+The decoder is where a hostile file could do harm. The released program is proved to have no undefined behaviour, on the assumptions that
+[docs/verification.md](docs/verification.md) names, and its decoder's arithmetic and indices
+are checked at run time as well, so a mistake there should end the program and not corrupt memory. That relies on a young compiler and proof
+checker. A program that you build with `tools/build.sh` has no such proof. [docs/verification.md](docs/verification.md) lists what is proved, what is
+checked, what is only tested and what has to be trusted.
 
 ## Reporting
 

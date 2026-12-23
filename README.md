@@ -24,8 +24,7 @@ compiler can check proofs. Rattle is a research preview, and so is this: **pleas
 ## Results
 
 <!-- results -->
-There are no published results yet. They have to come from the binary that Rattle's own compiler makes, and that compiler is still being
-built from source. [BENCHMARKS.md](BENCHMARKS.md) will have them, with the raw data and with what turned out badly.
+There are no published results yet. They have to come from the program that is proved and released, which is being measured. [BENCHMARKS.md](BENCHMARKS.md) will have them, with the raw data and with what turned out badly.
 <!-- /results -->
 
 ## Installation
@@ -98,7 +97,7 @@ processor's cache. The second reason is curiosity: how far does a language with 
 - **Checksums**: each member's CRC-32 is checked. Rattle has no carry-less multiplication, so it is folded with exclusive ors over a sparse multiple of
   the polynomial.
 - **Searching**: 32 places at a time, by the two bytes of the pattern that logs have least often.
-- **Memory**: a window of 256 KiB for each thread, which grows only for longer lines.
+- **Memory**: a window of 256 KiB for each thread, which grows only for longer lines, and the names in the folders that are being searched.
 - **Output**: in the same order for any number of threads.
 
 [docs/architecture.md](docs/architecture.md) goes further, and [DECISIONS.md](DECISIONS.md) has the reasons and what was rejected.
@@ -128,12 +127,15 @@ script works out from the files. The files are generated from a fixed seed, plus
 
 ## What is verified
 
-RiftGrep as a whole is **not** verified. [docs/verification.md](docs/verification.md) says of each part whether it is proved, checked at run time or only
-tested. In short:
+[docs/verification.md](docs/verification.md) says of each part what is proved, what is checked at run time and what is only tested. In short:
 
-- **Proved**: nothing yet. The contracts of the line kernels are written, and their proofs are in progress.
-- **Checked at run time**: all arithmetic and indices but those of these kernels, the decoder included. A mistake there ends the program.
-- **Tested**: against zgrep, grep, Python's zlib and a small model, with random files, random options and damaged files.
+- **Proved of the whole program**: it has no undefined behaviour. The contents of a file, however damaged, can't make it corrupt memory. It can still stop with an error.
+- **Proved of the search**: the string is found at its first place or isn't there, and lines are found and counted correctly.
+- **Only tested**: everything else, such as that the decoder unpacks correctly and that options do what they say. The tests compare with zgrep, grep, Python's zlib
+  and a small model, on random files, random options and damaged files.
+
+The proofs rest on Rattle's proof checker, its front end and its models of x86 and Linux, which are young, and on assumptions about the machine, such as that
+nobody makes the program open its own memory in `/proc`. So this isn't a verified grep, and the warning above stands.
 
 ## Limitations
 
@@ -141,6 +143,7 @@ tested. In short:
 - For logs that aren't compressed, use [ripgrep](https://github.com/BurntSushi/ripgrep). In our development measurements it took half as long there.
 - It searches plain text and gzip, and unpacks no other format. Each file is searched by one thread, while rapidgzip can use all processors
   for a large one.
+- It notices that a file is also its own output, as in `riftgrep x log >> log`, only if `/proc` is there.
 - `-i` ignores the case of ASCII letters, and not of others such as `İ` and `ı`.
 - The compiler is a research preview that isn't maintained and has known bugs. RiftGrep has had no security audit. Don't run it on hostile
   files where that matters: [SECURITY.md](SECURITY.md).

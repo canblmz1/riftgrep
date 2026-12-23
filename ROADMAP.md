@@ -4,7 +4,8 @@ What would help most, in this order. There are no dates.
 
 ## Next
 
-- Proofs for the search kernels, and then for the decoder. [docs/verification.md](docs/verification.md) has the state.
+- Contracts for the parts that are proved safe but not right: the CRC-32, and then the decoder.
+  [docs/verification.md](docs/verification.md) has the state.
 - Regular expressions, on top of the same reader and window
 - `-A`, `-B`, `-C`, `-o`, `-w`, `-x`, and `-f FILE`
 

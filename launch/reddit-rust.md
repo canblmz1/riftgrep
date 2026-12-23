@@ -10,10 +10,12 @@ connected with Anthropic.
 - **It looks like Rust, and much of it is.** A script takes out contracts and ghost code, and rustc then compiles the same sources. That gave me a
   second compiler for tests, with overflow checks, long before I had Rattle's own.
 - **Two dialects.** In plain Rattle, `a + b` and `xs[i]` are things to prove. If you build without proofs, nothing checks them, and a mistake is undefined
-  behaviour in safe code. In the "Rust dialect" they panic, and the compiler can prove by itself that memory is safe.
-- **Bounds checks cost me nothing that I could measure**, even in the decoder's inner loop. I had assumed the opposite and written the kernels without them.
+  behaviour in safe code. In the "Rust dialect" they panic, and the compiler proved by itself that memory is safe.
+- **Overflow checks mostly cost less than a tenth of the time**, even in the decoder's inner loop, and nothing on one processor. That is with rustc, with and without
+  `-Coverflow-checks`; the checks of indices stayed on. I had assumed much more, and written the kernels without any.
 - **What I missed:** `core::arch`, `mmap`, crates, and a compiler that I didn't have to build for hours.
-- RESULTS: how fast Rattle's compiler makes the same code compared with rustc.
+- **Its optimizer is good.** From the same sources, Rattle's program is as fast as rustc's on an AMD EPYC 9V45, and 2 to 9% slower on two Intel Xeons. If rustc
+  has to check overflows too, as Rattle's dialect does, the two are about even.
 
 Things that I'd like to know from you: is there a crate that folds a CRC-32 with sparse multiples in portable SIMD? And what would you use for
 searching thousands of small `.gz` files today?
