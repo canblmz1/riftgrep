@@ -77,7 +77,8 @@ jobs:
         run: |
           set -o pipefail
           target=${{ matrix.target }} verdict=proved
-          timeout 320m bazel build --keep_going --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target" 2>&1 | tee "/tmp/$(basename "$target").log" || verdict="**not proved**"
+          # Without that option, a build that finds everything in the cache would leave riftgrep.verdict there.
+          timeout 320m bazel build --keep_going --remote_download_outputs=all --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target" 2>&1 | tee "/tmp/$(basename "$target").log" || verdict="**not proved**"
           echo "- \`$target\` at $GITHUB_SHA with Rattle $REVISION: $verdict" >> "$GITHUB_STEP_SUMMARY"
           [ "$verdict" = proved ]
       - name: Keep the program that the verdict is about

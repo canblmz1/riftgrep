@@ -10,5 +10,5 @@ XORs over a sparse multiple of the polynomial.
 
 3/ Best lesson: grep and ugrep stop at the first match if you send their output to /dev/null. Check your benchmarks.
 
-4/ Limits: fixed strings only, gzip only, x86-64 Linux only, and a research preview of a language, so not for production. What is proved and what isn't is
+4/ Much of it was written with an AI coding agent. Limits: fixed strings only, gzip only, x86-64 Linux only, and a research preview of a language, so not for production. What is proved and what isn't is
 written down. https://github.com/canblmz1/riftgrep

@@ -2,7 +2,7 @@
 
 *Draft. Lines with RESULTS wait for measurements.*
 
-Our old logs are gzip files, and most tools treat them as an afterthought. `zgrep` is a shell script that starts a `gzip` and a `grep` for each
+Old logs are usually gzip files, and most tools treat them as an afterthought. `zgrep` is a shell script that starts a `gzip` and a `grep` for each
 file. `rg -z` starts a `gzip` for each file too. If you have one big file, that doesn't matter. If you have thousands of small ones, starting
 processes is most of what your computer does.
 
@@ -55,7 +55,7 @@ whenever fewer than 8 bytes were left, since it loads 8 at a time. A complete fi
 searched. Now it decodes every symbol whose bits are there.
 
 **The two symbols that came as one.** The decoder's table gives two symbols at once if both are short. If a stream paused after the first one's bits, the table
-said "not enough", and a line that was complete had to wait. That is the same bug again, in a rarer form, and it took a second pair of eyes to see it.
+said "not enough", and a line that was complete had to wait. That is the same bug again, in a rarer form, and a second AI model found it in a review.
 
 Most other mistakes were found by a model in Python, which has about a hundred lines and no idea of speed, and thousands of random files and options. I would write it
 first next time.
@@ -94,4 +94,4 @@ formats, use [ugrep](https://github.com/Genivia/ugrep), which also decompresses 
 But if you look through a lot of `.gz` files and want to see how fast that can be, have a look. The benchmark is a few commands, and I would
 like to know where it is slower for you than it is for me.
 
-*RiftGrep is an independent project. It isn't made or endorsed by Anthropic.*
+*Much of the code, the tests and this text was written with an AI coding agent. RiftGrep is an independent project. It isn't made or endorsed by Anthropic.*

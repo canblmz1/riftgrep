@@ -16,7 +16,8 @@ I wrote [RiftGrep](https://github.com/canblmz1/riftgrep), a tool that searches g
 instead, such as one in `/dev/shm`.
 
 **2. Memory of the wrong process.** I started each tool from Python and asked for its peak memory. A child begins its life as a copy of its parent, so I had
-measured Python. Use `/usr/bin/time -f %M`.
+measured Python. Then I used `/usr/bin/time -f %M bash -c '...'`, and three tools had exactly the same 3.4 MiB. That was bash. Put `time` right before the program,
+and measure `true` too, to know what nothing costs.
 
 **3. Weak opponents.** A shell loop over `gzip -dc | grep` is easy to beat. People in a hurry use `xargs -P`, and `igzip` in place of `gzip`. So the suite has those too, in the newest
 versions, and not the ones of the distribution.
@@ -25,8 +26,8 @@ versions, and not the ones of the distribution.
 timed if its output is right.
 
 **5. Letting the tools vote on what is right.** My first check took what most tools printed. In a tie, my own tool won, because it came first in the list. And
-a tool that failed at once printed nothing, which is exactly right for a search without matches, so it would have looked very fast. A reviewer found
-that. Now a script with none of the tools in it works out the lines, and status and error messages count too.
+a tool that failed at once printed nothing, which is exactly right for a search without matches, so it would have looked very fast. An AI model that reviewed
+the code found that. Now a script with none of the tools in it works out the lines, and status and error messages count too.
 
 RESULTS: the chart, and one paragraph on what it shows and where RiftGrep loses.
 
@@ -38,4 +39,5 @@ python3 benchmarks/generate_datasets.py /tmp/data --public
 python3 benchmarks/run.py /tmp/data build/riftgrep result.json
 ```
 
-RiftGrep looks for fixed strings only, runs on x86-64 Linux only, and is written in a research language, so please don't use it in production.
+RiftGrep looks for fixed strings only, runs on x86-64 Linux only, and is written in a research language, so please don't use it in production. Much of it,
+and of this text, was written with an AI coding agent.

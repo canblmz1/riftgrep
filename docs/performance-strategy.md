@@ -67,10 +67,12 @@ One log of 128 MB that isn't compressed, few matches, on a runner with an EPYC 9
 | Tool | Median | Largest process |
 |---|---:|---:|
 | `rg` | 8.2 ms | 127.4 MiB, most of it the file itself |
-| riftgrep | 15.9 ms | 3.4 MiB |
+| riftgrep | 15.9 ms | at most 3.4 MiB |
 | `ugrep` | 16.1 ms | 6.3 MiB |
 | `rg -z` | 16.4 ms | 5.3 MiB |
-| `grep` | 51.7 ms | 3.4 MiB |
+| `grep` | 51.7 ms | at most 3.4 MiB |
+
+(The 3.4 MiB are those of the shell that started the program. The published measurements leave it out.)
 
 ripgrep maps the file into its memory, so the kernel copies nothing. Rattle's library can't map files. The copy of 128 MB is what separates `rg` from
 `rg -z` here, and RiftGrep has it too. For compressed files, this copy is of the few compressed bytes and doesn't matter.

@@ -1,11 +1,11 @@
 # r/rust
 
-*Draft. Lines with RESULTS wait for measurements. Ask the moderators first whether a post about a language that isn't Rust is welcome.*
+*Draft. Ask the moderators first whether a post about a language that isn't Rust is welcome.*
 
 **Title:** What it is like to write a fast command-line tool in Rattle, a Rust-like language with proofs
 
 I wrote a small tool that searches gzip files, in Anthropic's research language Rattle. This is about how it differs from Rust. The project isn't
-connected with Anthropic.
+connected with Anthropic. Much of the code was written with an AI coding agent.
 
 - **It looks like Rust, and much of it is.** A script takes out contracts and ghost code, and rustc then compiles the same sources. That gave me a
   second compiler for tests, with overflow checks, long before I had Rattle's own.

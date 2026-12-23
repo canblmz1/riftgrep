@@ -8,7 +8,7 @@
 
 **First comment:**
 
-I look through rotated logs a lot, and zgrep starts a gzip and a grep for every file. RiftGrep decodes and searches in one process, on several
+zgrep starts a gzip and a grep for every file, which adds up if you have a folder of rotated logs. RiftGrep decodes and searches in one process, on several
 threads, and prints files in a fixed order.
 
 RESULTS: small files, one large file, and where it loses, each with the tool and version that it is compared with.

@@ -15,3 +15,4 @@ The part that I'd most like to hear about is the checksum. Without carry-less mu
 whole bytes apart: 1 + x^(8·2215) + x^(8·2866) + x^(8·3006). The search for it is in tools/sparse.py. If you know a better one, tell me.
 
 The tool only looks for fixed strings and is written in a research language, so it is an experiment and not a replacement for ripgrep or ugrep.
+Much of the code and of the article was written with an AI coding agent.
