@@ -39,7 +39,7 @@ os.makedirs("damaged",exist_ok=True); verdicts=[]
 bases=[member(S[:n],lv,st) for n in (40,700,5000) for lv,st in ((6,0),(1,0),(6,zlib.Z_FIXED),(0,0))]+[member(N[:200]+S[:200]*3)]
 for i in range(1000):
     g=bytearray(r.choice(bases))
-    for _ in range(r.choice((0,1,1,2))): g[r.randrange(10,len(g))]=r.randrange(256)
+    for _ in range(r.choice((1,1,1,2))): g[r.randrange(10,len(g))]^=r.randrange(1,256)
     if r.randrange(4)==0: del g[r.randrange(10,len(g)):]
     z=zlib.decompressobj(31)
     try: d=z.decompress(g); verdict=f"{len(d)} {zlib.crc32(d):08x} {'Garbage' if z.unused_data.strip(bytes(1)) else 'End'}" if z.eof else "refused"
