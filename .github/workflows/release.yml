@@ -1,4 +1,5 @@
-# Prepares a release: builds it twice, tests it, and keeps the files with the run. It publishes nothing by itself. With
+# Prepares a release: proves and builds it twice, once without any earlier result, tests it, and keeps the files with the run.
+# Only a proved program is packaged. It publishes nothing by itself. With
 # `draft`, it also makes a draft release, which only the repository's owners see until one of them publishes it by hand.
 name: Release
 on:
@@ -10,22 +11,25 @@ permissions:
 env:
   SOURCE: /home/runner/work/rattle-src
 jobs:
+  prove:
+    uses: ./.github/workflows/proofs.yml
+  prove-afresh:
+    uses: ./.github/workflows/proofs.yml
+    with: { targets: //crates/riftgrep, fresh: true }
   prepare:
+    needs: [prove, prove-afresh]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - id: key
-        run: echo "key=rattle-$(tr -d '[:space:]' < toolchain/REVISION)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v6
-        with: { path: "${{ env.SOURCE }}/rattle/build/rattle", key: "${{ steps.key.outputs.key }}", fail-on-cache-miss: true }
-      - name: Fetch the standard library
-        run: mv "$SOURCE/rattle/build/rattle" /tmp/rattle && rm -rf "$SOURCE" && bash toolchain/fetch.sh "$SOURCE" && install -D /tmp/rattle "$SOURCE/rattle/build/rattle"
-      - name: Build twice, which has to give the same bytes
-        run: |
-          bash tools/build.sh "$SOURCE" /tmp/one/riftgrep -O3 --whole-program
-          bash tools/build.sh "$SOURCE" /tmp/two/riftgrep -O3 --whole-program
-          cmp /tmp/one/riftgrep /tmp/two/riftgrep
+      - name: Fetch Rattle's sources, for the licenses of its library
+        run: bash toolchain/fetch.sh "$SOURCE"
+      - uses: actions/download-artifact@v8
+        with: { name: riftgrep-proved, path: /tmp/one }
+      - uses: actions/download-artifact@v8
+        with: { name: riftgrep-proved-fresh, path: /tmp/two }
+      - name: Both proved builds have to give the same bytes
+        run: chmod +x /tmp/one/riftgrep /tmp/two/riftgrep && sha256sum /tmp/one/riftgrep /tmp/two/riftgrep && cmp /tmp/one/riftgrep /tmp/two/riftgrep
       - name: Package
         run: bash tools/package.sh "$SOURCE" /tmp/one/riftgrep dist
       - name: Install the packages as a user would, and test what is installed
@@ -34,11 +38,9 @@ jobs:
           python3 tests/cli/differential.py /tmp/one/riftgrep --rounds 1000 --seed ${{ github.run_number }}
       - uses: actions/upload-artifact@v7
         with: { name: release, path: dist }
-  prove:
-    uses: ./.github/workflows/proofs.yml
   draft:
-    if: inputs.draft && needs.prove.outputs.proved == 'true'
-    needs: [prepare, prove]
+    if: inputs.draft && needs.prove.outputs.proved == 'true' && needs.prove-afresh.outputs.proved == 'true'
+    needs: [prepare, prove, prove-afresh]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

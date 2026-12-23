@@ -7,13 +7,18 @@ on:
     inputs:
       targets: { type: string, default: "//crates/scan //crates/gunzip //crates/riftgrep" }
       only: { type: string, default: "", description: "with a prefix or *, prints the open goals of one target" }
+      fresh: { type: boolean, default: false, description: "take no earlier result from the cache" }
   workflow_call:
+    inputs:
+      targets: { type: string, default: "//crates/scan //crates/gunzip //crates/riftgrep" }
+      only: { type: string, default: "" }
+      fresh: { type: boolean, default: false }
     outputs:
       proved: { value: "${{ jobs.verdict.outputs.proved }}", description: "true only if all targets were proved in this run" }
   push:
     branches: [main]
     paths: ["crates/**", "third_party/**", "MODULE.bazel", ".bazelrc", "toolchain/REVISION", ".github/workflows/proofs.yml"]
-concurrency: { group: "proofs-${{ github.ref }}-${{ inputs.only }}-${{ inputs.targets }}" }
+concurrency: { group: "proofs-${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}-${{ inputs.targets }}-${{ inputs.fresh }}" }
 permissions:
   contents: read
 env:
@@ -60,7 +65,8 @@ jobs:
           install -D /home/runner/work/rattle-src/rattle/build/rattle "$SOURCE/rattle/build/rattle"
           realpath ../rattle-src
           free -g && nproc && bazel --version
-      - uses: actions/cache/restore@v6
+      - if: ${{ !inputs.fresh }}
+        uses: actions/cache/restore@v6
         with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}-${{ strategy.job-index }}", restore-keys: "bazel-${{ env.REVISION }}-" }
       - name: Print the open goals
         if: inputs.only != ''
@@ -76,12 +82,18 @@ jobs:
           timeout 320m bazel build --keep_going --disk_cache="$HOME/bazel-disk" --curses=no --show_progress_rate_limit=60 "$target" 2>&1 | tee "/tmp/$(basename "$target").log" || verdict="**not proved**"
           echo "- \`$target\` at $GITHUB_SHA with Rattle $REVISION: $verdict" >> "$GITHUB_STEP_SUMMARY"
           [ "$verdict" = proved ]
-      - if: always()
+      - name: Keep the program that the verdict is about
+        if: inputs.only == '' && matrix.target == '//crates/riftgrep'
+        run: install -D -m 755 bazel-bin/crates/riftgrep/riftgrep /tmp/proved/riftgrep && ls -l /tmp/proved && sha256sum /tmp/proved/riftgrep | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: inputs.only == '' && matrix.target == '//crates/riftgrep'
+        uses: actions/upload-artifact@v7
+        with: { name: "riftgrep-proved${{ inputs.fresh && '-fresh' || '' }}", path: /tmp/proved, retention-days: 30 }
+      - if: ${{ always() && !inputs.fresh }}
         uses: actions/cache/save@v6
         with: { path: ~/bazel-disk, key: "bazel-${{ env.REVISION }}-${{ github.run_id }}-${{ strategy.job-index }}" }
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: "proof-logs-${{ strategy.job-index }}", path: /tmp/*.log, retention-days: 30 }
+        with: { name: "proof-logs-${{ strategy.job-index }}${{ inputs.fresh && '-fresh' || '' }}", path: /tmp/*.log, retention-days: 30 }
   verdict:
     needs: prove
     if: inputs.only == ''

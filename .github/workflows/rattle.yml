@@ -1,4 +1,5 @@
-# Builds RiftGrep with the Rattle compiler, and tests and measures what it built.
+# Builds RiftGrep with the Rattle compiler, and tests and measures what it built. "proved" makes the program that is tested,
+# measured and released. "build" makes the same program without proofs, as tools/build.sh does, and the kernels' test driver.
 name: Rattle
 on:
   workflow_dispatch:
@@ -46,6 +47,11 @@ jobs:
           file="$SOURCE/rattle/build/rattle"
           if [ -x "$file" ]; then sha256sum "$file"; echo "ready=true" >> "$GITHUB_OUTPUT"
           else echo "::warning::no compiler yet, so nothing was built"; echo "ready=false" >> "$GITHUB_OUTPUT"; fi
+  proved:
+    needs: compiler
+    if: needs.compiler.outputs.ready == 'true'
+    uses: ./.github/workflows/proofs.yml
+    with: { targets: //crates/riftgrep }
   build:
     needs: compiler
     if: needs.compiler.outputs.ready == 'true'
@@ -67,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: "rattle-build-${{ matrix.program }}", path: out, retention-days: 30 }
   test:
-    needs: build
+    needs: [proved, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -86,7 +92,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { pattern: "rattle-build-*", merge-multiple: true, path: /tmp/bin }
+        with: { name: rattle-build-kernels, path: /tmp/bin }
+      - uses: actions/download-artifact@v8
+        with: { name: riftgrep-proved, path: /tmp/bin }
       - run: chmod +x /tmp/bin/* && ${{ matrix.run }}
         env: { B: /tmp/bin, SEED: "${{ github.run_number }}" }
   benchmark:
@@ -97,8 +105,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: rattle-build-riftgrep, path: /tmp/bin }
-      - run: chmod +x /tmp/bin/riftgrep && bash benchmarks/install_tools.sh /tmp/tools && echo /tmp/tools/bin >> "$GITHUB_PATH"
+        with: { name: riftgrep-proved, path: /tmp/bin }
+      - run: chmod +x /tmp/bin/riftgrep && sha256sum /tmp/bin/riftgrep && bash benchmarks/install_tools.sh /tmp/tools && echo /tmp/tools/bin >> "$GITHUB_PATH"
       - run: python3 benchmarks/generate_datasets.py /tmp/data --scale ${{ inputs.scale }} --public
       - run: python3 benchmarks/run.py /tmp/data /tmp/bin/riftgrep /tmp/results/warm.json --rounds 10 --label "warm cache"
       - run: python3 benchmarks/run.py /tmp/data /tmp/bin/riftgrep /tmp/results/cold.json --rounds 5 --cold --only small-sparse,rotated-sparse,large-sparse --label "cold cache"
