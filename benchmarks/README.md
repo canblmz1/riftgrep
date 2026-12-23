@@ -11,7 +11,7 @@ python3 benchmarks/run.py /tmp/data build/riftgrep result.json
 python3 benchmarks/report.py result.json --charts charts
 ```
 
-This takes about 20 minutes and 1 GB. `--scale 20` makes the generated files a fifth as large, and `--only large-sparse,small-none` picks
+This takes about 45 minutes and 1 GB. `--scale 20` makes the generated files a fifth as large, and `--only large-sparse,small-none` picks
 workloads.
 
 ## What is measured
@@ -32,6 +32,12 @@ workloads.
   and `rg -z` has a `gzip` beside each of its threads. The tables say how many can be busy at once, and how much processor time all of
   them took together. A single file gives RiftGrep and ugrep only one thread's work, whatever `-j` says.
 - With `--cold`, the page cache is dropped before each run, which needs `sudo`.
+
+## How results are published
+
+The workflow [rattle.yml](../.github/workflows/rattle.yml) measures the proved program. Its raw data goes to `results/` unchanged, as `NAME-warm.json` and
+`NAME-cold.json`. `publish.py NAME` then writes the tables and charts of the README and of BENCHMARKS.md, so nobody types a number there. `check_results.py RIFTGREP`
+says whether the results are complete and of this very program, and a release needs that.
 
 ## The files
 

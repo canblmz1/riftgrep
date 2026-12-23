@@ -9,8 +9,8 @@ program = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest()
 problems, measured = [], set()
 for path in sorted((pathlib.Path(__file__).parent / "results").glob("*.json")):
     result = json.loads(path.read_text(encoding="utf-8"))
-    if result["riftgrep_sha256"] != program:
-        problems.append(f"{path.name} is about {result['riftgrep_sha256']}, and not {program}")
+    if result.get("riftgrep_sha256") != program:
+        problems.append(f"{path.name} is about {result.get('riftgrep_sha256')}, and not {program}")
     for name, entry in result["workloads"].items():
         times = [it["wall"] for tool, it in entry["tools"].items() if tool.startswith("riftgrep")]
         if len(times) != 2 or not all(times) or any(tool.startswith("riftgrep") for tool in entry["excluded"]):

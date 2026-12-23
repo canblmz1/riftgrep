@@ -62,7 +62,7 @@ def fastest(rows):
 
 def summary(result, names):
     """One line for each workload: RiftGrep, the fastest of all others, and zgrep, each with its fastest number of threads."""
-    lines = ["| Workload | RiftGrep | Fastest other tool | RiftGrep's speed relative to it | zgrep |", "|---|---:|---:|---:|---:|"]
+    lines = ["| Workload | RiftGrep | Fastest other tool | RiftGrep's speed relative to it | Fastest zgrep |", "|---|---:|---:|---:|---:|"]
     for name in names:
         entry = result["workloads"][name]
         rows = ranked(entry)
