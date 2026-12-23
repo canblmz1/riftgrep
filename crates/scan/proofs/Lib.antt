@@ -11,16 +11,17 @@ pub mod Loops
 pub mod Masks
 pub mod Needles
 pub mod Strings
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌
+from Prim.Native.Nat use bit_or, ◌+◌, ◌-◌, ◌<◌
 from Rattle.core.specs.Numbers.Bits use count_ones
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.scan.crate.needs {𝓁} as needs
 from Rattle.scan.crate.proofs.Find use
-    block_passed, differs, found_in_block, mask_excludes, next_candidates, room, same_next, side
+    block_passed, candidate_fits, differs, found_in_block, mask_excludes, next_candidates, room, same_next, side
 from Rattle.scan.crate.proofs.Lines use
     count_block, count_byte, count_within, element, end_block, end_byte, end_found, mask_of,
     start_block, start_byte, start_found
-from Rattle.scan.specs use Free, count
+from Rattle.scan.crate.proofs.Needles use all_pushed, pushed
+from Rattle.scan.specs use Free, count, fold_of
 from native.List use drop, get_or, length, take
 from std.Path use ap, ap₂, subst, sym, ◌∙◌, ◌≡◌
 
@@ -160,6 +161,29 @@ lines-line_end-tail-preserved known =
         (end_byte 10 known.args.text.now known.args.at known.tail.at _ known.element-text.is
           known.if-text-eq10.is known.tail.invariant.3))
 
+-- ---- Needle::new
+
+pub needle-impl-Needle-new-bytes-preserved : needs.needle-impl-Needle-new-bytes-preserved-goal
+needle-impl-Needle-new-bytes-preserved known =
+    let text = known.args.text.now in
+    let fold = fold_of known.args.ignores_case in
+    (omega,
+      pushed (λ x. bit_or x (fold x)) text _ _ known.bytes.i _ known.element-text.value _
+        known.bytes.invariant.1 known.element-text.is known.check_bound.ensures.value
+        (ap (bit_or known.element-text.value) known.fold_of-fold.ensures.value) known.push.ensures.value known.i.is,
+      pushed fold text _ _ known.bytes.i _ known.element-text.value _
+        known.bytes.invariant.2 known.element-text.is known.check_bound.ensures.value
+        known.fold_of-fold.ensures.value known.push-2.ensures.value known.i.is)
+
+pub needle-impl-Needle-new-returns-clause-string : needs.needle-impl-Needle-new-returns-clause-string-goal
+needle-impl-Needle-new-returns-clause-string known =
+    all_pushed (λ x. bit_or x (fold_of known.args.ignores_case x)) known.args.text.now _ known.bytes.i
+      known.bytes.invariant.1 omega
+
+pub needle-impl-Needle-new-returns-clause-cases : needs.needle-impl-Needle-new-returns-clause-cases-goal
+needle-impl-Needle-new-returns-clause-cases known =
+    all_pushed (fold_of known.args.ignores_case) known.args.text.now _ known.bytes.i known.bytes.invariant.2 omega
+
 -- ---- Needle::is_at
 
 pub needle-impl-Needle-is_at-returns-then-text-bytes-clause-missed :
@@ -205,6 +229,20 @@ needle-impl-Needle-find-candidates-init known =
           known.split_at-4.ensures.front known.from_slice-2.ensures.value known.bitor-b.ensures.value
           known.simd_eq-2.ensures.value)
         known.bitand.ensures.value known.to_bitmask-mask.ensures.bits)
+
+pub needle-impl-Needle-find-is_at-ends : needs.needle-impl-Needle-find-is_at-ends-goal
+needle-impl-Needle-find-is_at-ends known ready =
+    (ready.0,
+      candidate_fits known.args.self.now.bytes known.args.text.now known.args.to known.blocks.at _ _ known.candidates.mask _ _
+        known.len-len.ensures.value known.if-to-len.is known.stop.is known.blocks-test.is
+        known.candidates.invariant.0 known.candidates-test.is known.trailing_zeros.ensures.value known.place.is ready.1)
+
+pub needle-impl-Needle-find-is_at-allowed : needs.needle-impl-Needle-find-is_at-allowed-goal
+needle-impl-Needle-find-is_at-allowed known panics ready =
+    panics (ready.0,
+      candidate_fits known.args.self.now.bytes known.args.text.now known.args.to known.blocks.at _ _ known.candidates.mask _ _
+        known.len-len.ensures.value known.if-to-len.is known.stop.is known.blocks-test.is
+        known.candidates.invariant.0 known.candidates-test.is known.trailing_zeros.ensures.value known.place.is ready.1)
 
 pub needle-impl-Needle-find-returns-then-is_at : needs.needle-impl-Needle-find-returns-then-is_at-goal
 needle-impl-Needle-find-returns-then-is_at known =

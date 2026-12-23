@@ -3,6 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(
     name = "riftgrep",
     o3 = True,
+    proved = True,
     deps = [
         "//crates/gunzip",
         "//crates/scan",

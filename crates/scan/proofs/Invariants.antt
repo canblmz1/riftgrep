@@ -65,7 +65,7 @@ needle-impl-Needle-is_at = record {
       × ((k : ℕ) → k < now.i →
         bit_or (get_or now.args.text.now (now.args.at + k) 0) (get_or now.args.self.now.folds k 0)
         ≡ get_or now.args.self.now.bytes k 0);
-  same-measure = λ now. length now.args.self.now.bytes - now.i;
+  same-measure = λ now. length now.args.self.bytes - now.i;
 }
 
 abbrev pub needle-impl-Needle-find : needle-impl-Needle-find-given

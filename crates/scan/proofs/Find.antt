@@ -159,6 +159,23 @@ found_in_block bytes folds text from at to len stop mask zeros place is_len fits
         (missing_join bytes folds text from at (at + zeros) before
           (before_lowest bytes folds text at mask zeros below trailing others)))
 
+-- A candidate has room for the whole string, so looking at it stays in the text.
+pub candidate_fits : (bytes text : List ℕ) (to at len stop mask zeros place : ℕ)
+    → len ≡ length bytes
+    → len ≤ to
+    → stop ≡ to - len + 1
+    → 32 ≤ stop - at
+    → mask < 2 ^ 32
+    → (mask ≡ 0 → ⊥)
+    → TrailingZeros 64 mask zeros
+    → place ≡ at + zeros
+    → to ≤ length text
+    → place + length bytes ≤ length text
+candidate_fits bytes text to at len stop mask zeros place is_len fits is_stop enough small set trailing is_place inside =
+    let positive : 0 < mask = omega only set in
+    let below : zeros < 32 = within mask zeros positive small trailing in
+    omega only (is_len, fits, is_stop, enough, below, is_place, inside)
+
 pub next_candidates : (bytes folds text : List ℕ) (at mask zeros place next : ℕ)
     → mask < 2 ^ 32
     → Excluded bytes folds text at mask
