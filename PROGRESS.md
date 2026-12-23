@@ -32,6 +32,7 @@ The state of the work, newest first. What was decided and why is in [DECISIONS.m
   another way now.
 - Codex recomputed all 414 published measurements from the raw data, and every table was right. It had 19 findings about sentences around them, such as a folder of
   half plain files that counted as compressed ones, and all are corrected.
+- Released 0.1.0. The commands of the README installed it from there on Ubuntu 24.04, and the package on Ubuntu 22.04, 24.04 and Debian 12.
 
 ## 2026-12-22
 
