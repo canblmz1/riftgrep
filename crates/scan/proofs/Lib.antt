@@ -16,7 +16,7 @@ from Rattle.core.specs.Numbers.Bits use count_ones
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 use Rattle.scan.crate.needs {𝓁} as needs
 from Rattle.scan.crate.proofs.Find use
-    block_passed, candidate_fits, differs, found_in_block, mask_excludes, next_candidates, room, same_next, side
+    block_passed, candidate_fits, differs, found_in_block, mask_excludes, next_candidates, next_inside, room, same_next, side
 from Rattle.scan.crate.proofs.Lines use
     count_block, count_byte, count_within, element, end_block, end_byte, end_found, mask_of,
     start_block, start_byte, start_found
@@ -196,10 +196,13 @@ needle-impl-Needle-is_at-returns-then-text-bytes-clause-missed known _ there =
 
 pub needle-impl-Needle-is_at-same-preserved : needs.needle-impl-Needle-is_at-same-preserved-goal
 needle-impl-Needle-is_at-same-preserved known =
-    same_next known.args.self.now.bytes known.args.self.now.folds known.args.text.now _ _ _ known.args.at known.same.i _ _ _ _
+    let inside = next_inside known.args.self.now.bytes known.args.text.now _ _ known.args.at known.same.i _
+      known.split_at-text.ensures.rest known.as_slice.ensures.value known.split_at-text.ensures.fits
+      known.check_bound.ensures.value known.check_bound-3.ensures.value known.i.is in
+    (inside.0, inside.1, same_next known.args.self.now.bytes known.args.self.now.folds known.args.text.now _ _ _ known.args.at known.same.i _ _ _ _
       known.split_at-text.ensures.rest known.as_slice.ensures.value known.as_slice-2.ensures.value
       known.element-text.is known.element-folds.is known.element-bytes.is known.if-text-bytes.is known.i.is
-      known.same.invariant
+      known.same.invariant.2)
 
 -- ---- Needle::find
 

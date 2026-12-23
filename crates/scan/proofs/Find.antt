@@ -65,6 +65,18 @@ same_next bytes folds text rest own_bytes own_folds at i next x fold byte is_res
             (here.0 ∙ equal ∙ sym here.1)
     ]
 
+pub next_inside : (bytes text rest own_bytes : List ℕ) (at i next : ℕ)
+    → rest ≡ drop at text
+    → own_bytes ≡ bytes
+    → at ≤ length text
+    → i < length rest
+    → i < length own_bytes
+    → next ≡ i + 1
+    → (next ≤ length bytes) × (at + next ≤ length text)
+next_inside bytes text rest own_bytes at i next is_rest is_bytes low in_rest in_bytes is_next =
+    let inside : i < length bytes = subst (λ xs. i < length xs) is_bytes in_bytes in
+    (omega only (inside, is_next), omega (ap length is_rest, low, in_rest, is_next, lengths))
+
 pub differs : (bytes folds text rest own_bytes own_folds : List ℕ) (at i x fold byte : ℕ)
     → rest ≡ drop at text
     → own_bytes ≡ bytes
