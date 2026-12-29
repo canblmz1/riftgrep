@@ -11,15 +11,31 @@
 
 **RiftGrep searches gzip-compressed logs in place, without starting a `gzip` for each file or unpacking anything to disk.**
 
-```console
-$ riftgrep NEEDLE_7f3a rotated/
-rotated/service.log.02.gz:2025-10-09T08:53:33.020Z web-12 WARN request id=fc2fbe9af658 path=/login status=200 took=62ms NEEDLE_7f3a
-rotated/service.log.07.gz:2025-10-09T08:53:49.364Z web-06 INFO request id=aceadec86176 path=/api/v1/users/16169170 status=200 took=612ms NEEDLE_7f3a
-rotated/service.log.25.gz:2025-10-09T08:56:16.271Z web-23 INFO request id=4307984b3bf6 path=/static/app.10835814.js status=200 took=26ms NEEDLE_7f3a
-```
+<p align="center">
+  <img src="assets/demo.gif" alt="A terminal: zgrep and riftgrep search the same 5,000 compressed logs" width="830">
+</p>
+
+<sub>5,000 small logs on a GitHub runner (AMD EPYC 9V74, 4 threads), [recorded](assets/record_demo.py) from the released program at its real speed; only the
+typing is made up. This is the case that suits RiftGrep best, and zgrep isn't the fastest rival: [ugrep](https://github.com/Genivia/ugrep) is, and the
+[results](#results) have it too.</sub>
+
+> [!IMPORTANT]
+> - It runs only on **x86-64 Linux with AVX2** (Intel since Haswell, AMD since Zen).
+> - It finds **fixed strings only, no regular expressions**.
 
 It is a small command-line tool for Linux, written in [Rattle](https://github.com/anthropics/rattle), a new language in the style of Rust whose
 compiler can check proofs. Rattle is a research preview, and so is this: **please don't use it in production.**
+
+## Try it
+
+One command, without root and without installing anything:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/canblmz1/riftgrep/main/examples/try.sh | sh
+```
+
+[The script](examples/try.sh) downloads the release to a temporary folder, checks it, makes 1,000 compressed logs, searches them with RiftGrep and
+with zgrep, and deletes the folder again.
 
 ## Results
 
@@ -41,9 +57,23 @@ Medians of 10 runs of the whole command, each tool with its fastest number of th
 [BENCHMARKS.md](BENCHMARKS.md) has all 17 workloads on 2 machines, and what these numbers can't say.
 <!-- /results -->
 
+### Measure it yourself
+
+On Ubuntu, with `riftgrep` [installed](#installation). The first script uses `sudo apt-get` and gets the other tools, and all of it takes a few minutes:
+
+```sh
+git clone https://github.com/canblmz1/riftgrep && cd riftgrep
+bash benchmarks/install_tools.sh /tmp/tools
+export PATH=/tmp/tools/bin:$PATH
+python3 benchmarks/generate_datasets.py /tmp/data --scale 20
+python3 benchmarks/run.py /tmp/data "$(command -v riftgrep)" result.json --only small-sparse,rotated-sparse,large-sparse,plain-sparse
+```
+
+These files are a fifth as large as those above. [benchmarks/README.md](benchmarks/README.md) has the commands for the full run.
+
 ## Installation
 
-The binary is static and runs on any x86-64 Linux whose processor has AVX2 (Intel since Haswell, AMD since Zen), and on nothing else.
+The binary is static, so it needs no libraries.
 
 ```sh
 base=https://github.com/canblmz1/riftgrep/releases/download/v0.1.0

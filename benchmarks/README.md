@@ -12,7 +12,7 @@ python3 benchmarks/report.py result.json --charts charts
 ```
 
 That program is the one that `bazel build //crates/riftgrep` proves and builds, as [docs/distribution.md](../docs/distribution.md) says. Any other can stand there.
-This takes about 40 minutes and 1 GB. `--scale 20` makes the generated files a fifth as large, and `--only large-sparse,small-none` picks
+This takes about 40 minutes and 1 GB, and there is [a version of a few minutes](../README.md#measure-it-yourself) with the released program. `--scale 20` makes the generated files a fifth as large, and `--only large-sparse,small-none` picks
 workloads.
 
 ## What is measured

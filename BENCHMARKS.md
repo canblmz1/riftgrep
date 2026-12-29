@@ -2,7 +2,8 @@
 
 What was measured is the program that comes out of the proof. `riftgrep_sha256` in the raw data is its hash, and the release workflow refuses to package another one.
 Each command ran as a whole, with its output going to a file in memory, and was timed only if it printed the right lines.
-[benchmarks/README.md](benchmarks/README.md) has the method, the files and the commands to repeat it.
+[benchmarks/README.md](benchmarks/README.md) has the method, the files and the commands to repeat it, and there is
+[a version of a few minutes](README.md#measure-it-yourself).
 
 ## What they show
 
